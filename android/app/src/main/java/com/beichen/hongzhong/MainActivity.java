@@ -59,7 +59,7 @@ public final class MainActivity extends Activity {
    if(uri!=null&&"content".equals(uri.getScheme())){try{String type=getContentResolver().getType(uri);if(type==null||!type.startsWith("image/"))uri=null;}catch(Exception e){uri=null;}}else uri=null;
    pendingFile.onReceiveValue(uri==null?null:new Uri[]{uri});pendingFile=null;}
  }
- void openModelPicker(){if(!active)return;try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("application/octet-stream");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,303);}catch(Exception e){}} @Override protected void onResume(){super.onResume();active=true;if(web!=null)web.onResume();if(updates!=null)updates.checkDaily();}
+ void openModelPicker(){if(!active)return;try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,303);}catch(Exception e){}} @Override protected void onResume(){super.onResume();active=true;if(web!=null)web.onResume();if(updates!=null)updates.checkDaily();}
  @Override protected void onPause(){active=false;if(web!=null){web.evaluateJavascript("document.getElementById('stopCamera')?.click()",null);web.onPause();}super.onPause();}
  @Override protected void onDestroy(){if(pendingFile!=null)pendingFile.onReceiveValue(null);if(pendingCamera!=null)pendingCamera.deny();if(vision!=null)vision.shutdown();if(updates!=null)updates.shutdown();if(web!=null){web.removeJavascriptInterface("HongzhongNative");web.removeJavascriptInterface("HongzhongUpdates");web.destroy();}super.onDestroy();}
 }

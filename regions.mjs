@@ -27,3 +27,12 @@ export function remapCropped(detections,crop){
  const w=crop.right-crop.left,h=crop.bottom-crop.top;
  return detections.map(d=>{const [x1,y1,x2,y2]=d.box;const box=[crop.left+x1*w,crop.top+y1*h,crop.left+x2*w,crop.top+y2*h];return {...d,box,x:(box[0]+box[2])/2}});
 }
+/** Crop from the original frame, before any downsampling; cap bridge dimensions. */
+export function cropPixels(width,height,region=null){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1)throw Error('Invalid image dimensions');
+ const r=region?rectangle(region.left-.025,region.top-.025,region.right+.025,region.bottom+.025):{left:0,top:0,right:1,bottom:1};
+ const x=Math.max(0,Math.floor(r.left*width)),y=Math.max(0,Math.floor(r.top*height));
+ const right=Math.min(width,Math.ceil(r.right*width)),bottom=Math.min(height,Math.ceil(r.bottom*height));
+ const w=Math.max(1,right-x),h=Math.max(1,bottom-y),scale=Math.min(1,640/Math.max(w,h));
+ return {x,y,width:w,height:h,outW:Math.max(1,Math.round(w*scale)),outH:Math.max(1,Math.round(h*scale)),normalized:{left:x/width,top:y/height,right:(x+w)/width,bottom:(y+h)/height}};
+}
