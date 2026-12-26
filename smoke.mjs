@@ -1,0 +1,12 @@
+import {spawn} from 'node:child_process';import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
+const root=path.dirname(new URL(import.meta.url).pathname).replace(/^\/([A-Z]:)/,'$1'),profile=path.join(root,'build','edge-'+Date.now());fs.mkdirSync(profile,{recursive:true});const child=spawn('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',['--headless=new','--no-first-run','--disable-extensions','--remote-debugging-port=0','--user-data-dir='+profile,'http://127.0.0.1:8770/'],{windowsHide:true,stdio:'ignore'});let ws;const sleep=ms=>new Promise(r=>setTimeout(r,ms));try{let port;for(let i=0;i<100;i++){try{port=Number(fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]);break}catch{}await sleep(100)}assert.ok(port);const pg=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');ws=new WebSocket(pg.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});let n=0,awaiting=new Map(),errors=[];ws.onmessage=e=>{let m=JSON.parse(e.data);if(m.id){let cb=awaiting.get(m.id);if(cb){awaiting.delete(m.id);cb(m)}}if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text)};
+const send=(method,params={})=>new Promise((res,rej)=>{let id=++n;awaiting.set(id,m=>m.error?rej(Error(JSON.stringify(m.error))):res(m.result));ws.send(JSON.stringify({id,method,params}));setTimeout(()=>rej(Error('timeout '+method)),5000).unref()});
+const ev=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result.value;
+await send('Runtime.enable');await send('Page.enable');await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+for(let i=0;i<30&&!(await ev("document.querySelectorAll('#palette button').length===28"));i++)await sleep(200);
+assert.equal(await ev("document.querySelectorAll('#palette button').length"),28);
+await ev("document.querySelector('#example').click();document.querySelector('#analyze').click()");
+const r=await ev("({count:document.querySelector('#count').textContent,text:document.querySelector('#result').innerText,overflow:document.documentElement.scrollWidth>innerWidth})");
+assert.match(r.count,/14/);assert.match(r.text,/打 /);assert.match(r.text,/有效/);assert.equal(r.overflow,false);
+console.log('MOBILE_UI_OK',r.text.slice(0,250));console.log('JS_ERRORS',JSON.stringify(errors));assert.equal(errors.length,0);
+}finally{ws?.close();child.kill();}
