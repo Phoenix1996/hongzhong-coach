@@ -1,0 +1,65 @@
+package com.beichen.hongzhong;
+import android.Manifest;
+import android.app.Activity;
+import android.os.Bundle;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.webkit.*;
+import java.io.*;
+import java.util.*;
+
+public final class MainActivity extends Activity {
+ private static final String HOST="appassets.androidplatform.net";
+ private static final Set<String> ASSETS=Set.of("index.html","app.mjs","style.css","engine.mjs","vision.mjs");
+ private WebView web;
+ private PermissionRequest pendingCamera;
+ private ValueCallback<Uri[]> pendingFile;
+ private boolean active;
+ private boolean local(Uri uri){return "https".equals(uri.getScheme())&&HOST.equals(uri.getHost())&&uri.getPort()==-1;}
+ @Override public void onCreate(Bundle b){super.onCreate(b);web=new WebView(this);setContentView(web);
+  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+  s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setBlockNetworkLoads(true);
+  web.setWebViewClient(new WebViewClient(){
+   @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){return !local(req.getUrl());}
+   @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest req){
+    Uri uri=req.getUrl();
+    String path=uri.getPath();String name=path!=null&&path.startsWith("/")?path.substring(1):"";
+    if(local(uri)&&ASSETS.contains(name)&&"GET".equals(req.getMethod())){
+      try {String mime=name.endsWith(".mjs")?"application/javascript":name.endsWith(".css")?"text/css":"text/html";
+        return new WebResourceResponse(mime,"UTF-8",getAssets().open(name));
+      }catch(IOException e){}
+    }
+    return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
+   }
+  });
+  web.setWebChromeClient(new WebChromeClient(){
+   @Override public void onPermissionRequest(PermissionRequest request){runOnUiThread(()->{
+    if(!active||!local(request.getOrigin())||!Arrays.equals(request.getResources(),new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE})){request.deny();return;}
+    if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED){request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});return;}
+    if(pendingCamera!=null)pendingCamera.deny();pendingCamera=request;requestPermissions(new String[]{Manifest.permission.CAMERA},301);
+   });}
+   @Override public void onPermissionRequestCanceled(PermissionRequest req){if(pendingCamera==req)pendingCamera=null;}
+   @Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> cb,FileChooserParams params){
+    if(!active||w!=web||!local(Uri.parse(w.getUrl()))){cb.onReceiveValue(null);return true;}
+    if(pendingFile!=null)pendingFile.onReceiveValue(null);pendingFile=cb;
+    try {Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,302);}
+    catch(Exception e){pendingFile.onReceiveValue(null);pendingFile=null;}
+    return true;
+   }
+  });
+  web.loadUrl("https://"+HOST+"/index.html");
+ }
+ @Override public void onRequestPermissionsResult(int requestCode,String[] perms,int[] grants){super.onRequestPermissionsResult(requestCode,perms,grants);
+  if(requestCode==301&&pendingCamera!=null){PermissionRequest req=pendingCamera;pendingCamera=null;
+    if(grants.length==1&&grants[0]==PackageManager.PERMISSION_GRANTED&&local(req.getOrigin()))req.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});else req.deny();}
+ }
+ @Override protected void onActivityResult(int code,int result,Intent data){super.onActivityResult(code,result,data);
+  if(code==302&&pendingFile!=null){Uri uri=result==RESULT_OK&&data!=null?data.getData():null;
+   if(uri!=null&&"content".equals(uri.getScheme())){try{String type=getContentResolver().getType(uri);if(type==null||!type.startsWith("image/"))uri=null;}catch(Exception e){uri=null;}}else uri=null;
+   pendingFile.onReceiveValue(uri==null?null:new Uri[]{uri});pendingFile=null;}
+ }
+ @Override protected void onResume(){super.onResume();active=true;if(web!=null)web.onResume();}
+ @Override protected void onPause(){active=false;if(web!=null){web.evaluateJavascript("document.getElementById('stopCamera')?.click()",null);web.onPause();}super.onPause();}
+ @Override protected void onDestroy(){if(pendingFile!=null)pendingFile.onReceiveValue(null);if(pendingCamera!=null)pendingCamera.deny();if(web!=null)web.destroy();super.onDestroy();}
+}
