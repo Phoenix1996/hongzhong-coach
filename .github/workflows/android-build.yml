@@ -26,9 +26,4 @@ jobs:
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/gradle-8.9/bin/gradle" -p android --no-daemon :app:assembleDebug
           ls -lh android/app/build/outputs/apk/debug/*.apk
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: hongzhong-coach-debug
-          path: android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 1
+          sha256sum android/app/build/outputs/apk/debug/*.apk
