@@ -48,12 +48,13 @@ function normalizedBox(d,i){
 // Coherent nearest row from geometry, not a learned ownership classifier.
 function inferRowTable(detections,{expectedHand=[13,14],ownMeldCount=0}={}){
  const counts=Array.isArray(expectedHand)?expectedHand:[expectedHand],p=detections.map(normalizedBox).filter(Boolean).slice(0,160);
+ const points=p.filter(q=>!(q.d.tile<0&&q.d.confidence<.60));
  const rows=new Map();
- for(let i=0;i<p.length;i++)for(let j=i+1;j<p.length;j++){
-  const a=p[i],b=p[j],dx=b.x-a.x;if(Math.abs(dx)<.12)continue;
+ for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++){
+  const a=points[i],b=points[j],dx=b.x-a.x;if(Math.abs(dx)<.12)continue;
   const slope=(b.y-a.y)/dx;if(Math.abs(slope)>.60)continue;
   const typicalH=(a.h+b.h)/2,typicalW=(a.w+b.w)/2;
-  const near=p.filter(q=>Math.abs(q.y-(a.y+slope*(q.x-a.x)))<=Math.max(.009,.26*typicalH)&&q.w>=typicalW*.48&&q.w<=typicalW*2&&q.h>=typicalH*.48&&q.h<=typicalH*2).sort((x,y)=>x.x-y.x);
+  const near=points.filter(q=>Math.abs(q.y-(a.y+slope*(q.x-a.x)))<=Math.max(.009,.26*typicalH)&&q.w>=typicalW*.48&&q.w<=typicalW*2&&q.h>=typicalH*.48&&q.h<=typicalH*2).sort((x,y)=>x.x-y.x);
   const groups=[];let run=[];
   for(const q of near){if(run.length&&q.x-run.at(-1).x>2.6*typicalW){groups.push(run);run=[]}run.push(q)}if(run.length)groups.push(run);
   for(const g of groups){
@@ -88,7 +89,7 @@ function inferRowTable(detections,{expectedHand=[13,14],ownMeldCount=0}={}){
 // A tile slightly apart from a complete concealed row may be the fresh draw.
 // It is never added to public counts while ownership is ambiguous. Promote
 // only with a recent stable hand at the same position and stable public context.
-export function inferAutoTable(detections,options={}){
+function inferSeparatedDraw(detections,options={}){
  const result=inferRowTable(detections,options),row=result.zones.hand,others=result.zones.autoPublic;
  const wanted=Array.isArray(options.expectedHand)?options.expectedHand:[options.expectedHand??13,options.expectedHand??14];
  if(result.autoStatus!=='detected'||!row||!others||row.length!==Math.min(...wanted)||!wanted.includes(row.length+1))return result;
@@ -114,6 +115,22 @@ export function inferAutoTable(detections,options={}){
  }
  const ids=new Set(near.map(q=>q.i));return {...result,zones:{hand:row,autoPublic:others.filter((_,i)=>!ids.has(i)),unassigned:near.map(q=>q.d)},completeZones:[],autoStatus:'uncertain',autoPublic:false,drawStatus:'ambiguous'};
 }
+// Reorient only near-single-hand views; all zones retain original image boxes.
+export function inferAutoTable(detections,options={}){
+ const original=inferSeparatedDraw(detections,options.previous?.axis==='vertical'?{...options,previous:null}:options);
+ if(original.zones.hand)return original;
+ const counts=Array.isArray(options.expectedHand)?options.expectedHand:options.expectedHand?[options.expectedHand]:[13,14];
+ const accepted=detections.map(normalizedBox).filter(Boolean);
+ if(accepted.length>Math.max(...counts)+3||accepted.length<Math.min(...counts))return original;
+ const rotate=d=>{const [l,t,r,b]=d.box;return {...d,box:[t,1-r,b,1-l]};};
+ const rotated=accepted.map(q=>({...rotate(q.d),autoId:q.i}));
+ const prior=options.previous?.axis==='vertical'?{...options.previous,zones:Object.fromEntries(Object.entries(options.previous.zones).map(([k,v])=>[k,v.map(rotate)]))}:null;
+ const result=inferSeparatedDraw(rotated,{...options,previous:prior});
+ if(!result.zones.hand)return original;
+ const restore=d=>{const source=detections[d.autoId];return {...source,x:(source.box[1]+source.box[3])/2};};
+ const r=result.autoRegion;
+ return {...result,axis:'vertical',zones:Object.fromEntries(Object.entries(result.zones).map(([k,v])=>[k,v.map(restore)])),autoRegion:r?{left:1-r.bottom,top:r.left,right:1-r.top,bottom:r.right}:null};
+}
 function multisetDelta(before,after){
  const a=before.map(d=>d.tile),b=after.map(d=>d.tile);
  const remove=(x,y)=>{const k=[...y];return x.filter(t=>{const index=k.indexOf(t);if(index<0)return true;k.splice(index,1);return false})};
@@ -135,4 +152,38 @@ export function inferClaimTransition(previous,current){
  if(t.every(x=>x===t[0]))kind=t.length===4?'杠':'碰';
  else if(t.length===3&&t[0]<27&&Math.floor(t[0]/9)===Math.floor(t[2]/9)&&t[1]===t[0]+1&&t[2]===t[1]+1&&(from+1)%4===to)kind='吃';
  return kind?{kind,tile:river.removed[0],from,to}:null;
+}
+// First exposed group candidate: require a previously known closed hand, one
+// immediately observed legal claim, and a distinct nearby coherent group.
+// Unordered public detections never identify the source seat. This result is
+// a hypothesis, not an automatic write to the player's confirmed melds.
+export function inferFirstOwnMeld(previous,current,{chi=true}={}){
+ if(previous?.axis==='vertical'||current?.axis==='vertical'||!previous?.completeZones?.includes('hand')||previous.autoPublic!==true||!current?.completeZones?.includes('hand'))return null;
+ const old=previous.zones.hand??[],hand=current.zones.hand??[],pubBefore=previous.zones.autoPublic??[],other=current.zones.autoPublic??[];
+ if(old.length!==13||![10,11].includes(hand.length))return null;
+ const good=d=>Number.isInteger(d.tile)&&d.tile>=0&&d.tile<28&&Number.isFinite(d.confidence)&&d.confidence>=.8&&normalizedBox(d,0);
+ if(![...old,...hand,...pubBefore,...other].every(good))return null;
+ const delta=multisetDelta(old,hand);if(delta.added.length||delta.removed.length!==13-hand.length)return null;
+ const row=hand.map(normalizedBox).filter(Boolean).sort((a,b)=>a.x-b.x);
+ if(row.length!==hand.length)return null;
+ const mw=median(row.map(q=>q.w)),mh=median(row.map(q=>q.h));const first=row[0],last=row.at(-1),slope=(last.y-first.y)/(last.x-first.x);
+ if(!Number.isFinite(slope)||Math.abs(slope)>.6)return null;
+ // A meld is outside the concealed row, nearby and at the same depth;
+ // never search an arbitrary opponent's distant piles for matching values.
+ const candidates=other.map(normalizedBox).filter(q=>q&&q.w>=mw*.5&&q.w<=mw*1.9&&q.h>=mh*.5&&q.h<=mh*1.9&&Math.abs(q.y-first.y-slope*(q.x-first.x))<=mh*.55&&(q.x<first.x-mw*1.0||q.x>last.x+mw*1.0)).sort((a,b)=>a.x-b.x);
+ const groupSize=delta.removed.length+1,solutions=[];
+ for(let i=0;i+groupSize<=candidates.length;i++){
+  const group=candidates.slice(i,i+groupSize);if(group.some((q,j)=>j&&(q.x-group[j-1].x<mw*.30||q.x-group[j-1].x>mw*1.55)))continue;
+  if(group[0].x>first.x&&group.at(-1).x<last.x||group[0].x<first.x&&group.at(-1).x>last.x)continue;
+  const gap=group[0].x>last.x?group[0].x-last.x:first.x-group.at(-1).x;if(gap>mw*4)continue;
+  const tiles=group.map(q=>q.d.tile).sort((a,b)=>a-b);if(tiles.includes(27))continue;
+  const kind=tiles.every(t=>t===tiles[0])?(groupSize===4?'杠':'碰'):chi&&groupSize===3&&Math.floor(tiles[0]/9)===Math.floor(tiles[2]/9)&&tiles[1]===tiles[0]+1&&tiles[2]===tiles[1]+1?'吃':null;
+  if(!kind)continue;
+  const taken=multisetDelta(delta.removed.map(tile=>({tile})),group.map(q=>q.d));if(taken.removed.length||taken.added.length!==1)continue;
+  const remaining=other.filter((_,j)=>!group.some(q=>q.i===j));const riverChange=multisetDelta(pubBefore,remaining);
+  if(riverChange.added.length||riverChange.removed.length!==1||riverChange.removed[0]!==taken.added[0])continue;
+  const all=[...hand,...other].map(d=>d.tile);if(all.some(t=>all.filter(x=>x===t).length>4))continue;
+  solutions.push({kind,tiles,claimed: taken.added[0],source:null,group:group.map(q=>q.d),hand,visible:remaining});
+ }
+ return solutions.length===1?solutions[0]:null;
 }

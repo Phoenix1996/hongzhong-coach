@@ -39,3 +39,38 @@ test('稍分离的第14张必须依据最近稳定手牌，混合公开牌不能
  const distant=box(27,.77,.37);
  assert.equal(inferAutoTable([...row,distant],{previous:before}).zones.autoPublic.length,1);
 });
+
+test('竖向孤立手牌可转轴找牌列，混桌不随意换座位',()=>{const row=Array.from({length:14},(_,i)=>({tile:i%9,confidence:.94,box:[.43,.03+i*.065,.55,.10+i*.065]}));const falseOther={tile:-1,confidence:.474,box:[.43,.95,.55,.995]};let r=inferAutoTable([...row,falseOther]);assert.equal(r.autoStatus,'detected');assert.equal(r.zones.hand.length,14);assert.equal(r.zones.autoPublic.length,1);assert.ok(r.autoRegion.right-r.autoRegion.left<.2);row[1].confidence=.656;r=inferAutoTable([...row,falseOther]);assert.equal(r.autoStatus,'uncertain');assert.equal(r.zones.hand.length,14);assert.equal(r.completeZones.length,0)});
+
+test('首次自己副露候选须同时满足手牌移除、近端合法组及公开区对应来牌消失',async()=>{
+ const {inferFirstOwnMeld}=await import('../regions.mjs');
+ const tile=(t,x,y=.8,w=.04,h=.09)=>({tile:t,confidence:.95,box:[x-w/2,y-h/2,x+w/2,y+h/2]});
+ const oldTiles=[3,3,0,1,2,4,5,6,7,8,9,10,11],old=oldTiles.map((t,i)=>tile(t,.05+i*.052));
+ const hand=oldTiles.slice(2).map((t,i)=>tile(t,.05+i*.052));const river=[tile(3,.45,.4),tile(12,.55,.3)];
+ const exposed=[tile(3,.70),tile(3,.748),tile(3,.796)];
+ const before={completeZones:['hand'],autoPublic:true,zones:{hand:old,autoPublic:river}};
+ const current={completeZones:['hand'],zones:{hand,autoPublic:[river[1],...exposed]}};
+ const stableBefore=inferAutoTable([...old,...river]);const afterBoxes=[...hand,river[1],...exposed];
+ assert.equal(stableBefore.autoStatus,'detected');
+ assert.equal(inferAutoTable(afterBoxes).autoStatus,'uncertain');
+ const shorter=inferAutoTable(afterBoxes,{expectedHand:[10,11],ownMeldCount:1});
+ assert.equal(shorter.autoStatus,'detected');assert.equal(inferFirstOwnMeld(stableBefore,shorter).kind,'碰');
+ const r=inferFirstOwnMeld(before,current);assert.equal(r.kind,'碰');assert.deepEqual(r.tiles,[3,3,3]);assert.equal(r.source,null);assert.deepEqual(r.visible,[river[1]]);
+ assert.equal(inferFirstOwnMeld(before,{...current,zones:{hand,autoPublic:[...river,...exposed]}}),null);
+ assert.equal(inferFirstOwnMeld(before,{...current,zones:{hand,autoPublic:[river[1],...exposed.map(x=>({...x,box:x.box.map((y,i)=>i%2?y-.4:y)}))]}}),null);
+ assert.equal(inferFirstOwnMeld(before,{...current,zones:{hand,autoPublic:[river[1],...exposed.map((x,i)=>i?x:{...x,confidence:.6})]}}),null);
+ assert.equal(inferFirstOwnMeld({...before,autoPublic:false},current),null);
+});
+test('竖向分离摸牌同样需要同方向稳定前情，恢复原图框坐标',async()=>{
+ const {parse,analyze14}=await import('../engine.mjs');
+ const box=(tile,x,y=.68)=>({tile,confidence:.96,box:[x,y,x+.037,y+.16]});
+ const transform=d=>{const [l,t,r,b]=d.box;return {...d,box:[1-b,l,1-t,r]};};
+ const horizontal=parse('123456789m111p2s').map((t,i)=>box(t,.07+i*.05));
+ const row=horizontal.map(transform),draw=transform(box(27,.77));
+ const before=inferAutoTable(row);assert.equal(before.axis,'vertical');assert.equal(before.zones.hand.length,13);
+ const uncertain=inferAutoTable([...row,draw]);assert.equal(uncertain.drawStatus,'ambiguous');assert.equal(uncertain.completeZones.length,0);
+ const incorrectAxis=inferAutoTable([...row,draw],{previous:inferAutoTable(horizontal)});assert.equal(incorrectAxis.completeZones.length,0);
+ const known=inferAutoTable([...row,draw],{previous:before});assert.equal(known.axis,'vertical');assert.equal(known.zones.hand.length,14);assert.equal(known.zones.autoPublic.length,0);
+ assert.deepEqual(known.zones.hand.at(-1).box,draw.box);assert.ok(known.autoRegion.right-known.autoRegion.left<.18);
+ assert.equal(analyze14(known.zones.hand.map(d=>d.tile)).won,true);assert.equal(inferAutoTable(row,{previous:known}).zones.hand.length,13);
+});
