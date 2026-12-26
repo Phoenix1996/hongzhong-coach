@@ -4,6 +4,12 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.os.Build;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.net.Uri;
 import android.webkit.*;
 import java.io.*;
@@ -16,6 +22,30 @@ public final class MainActivity extends Activity {
  private PermissionRequest pendingCamera;
  private ValueCallback<Uri[]> pendingFile;
  private boolean active;
+ private boolean fullscreen;
+ private void applyFullscreen(){
+  if(Build.VERSION.SDK_INT>=30){
+   WindowInsetsController controller=getWindow().getInsetsController();
+   if(controller!=null){
+    if(fullscreen){controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);controller.hide(WindowInsets.Type.systemBars());}
+    else controller.show(WindowInsets.Type.systemBars());
+   }
+  }else{
+   View decor=getWindow().getDecorView();
+   int mask=View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+   decor.setSystemUiVisibility(fullscreen?(decor.getSystemUiVisibility()|mask):(decor.getSystemUiVisibility()&~mask));
+  }
+ }
+ public final class DisplayBridge{
+  @JavascriptInterface public void setFullscreen(boolean enabled){runOnUiThread(()->{if(!active)return;fullscreen=enabled;applyFullscreen();});}
+  @JavascriptInterface public void setOrientation(String mode){runOnUiThread(()->{if(!active)return;
+   switch(mode){case "landscape":setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);break;
+    case "portrait":setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);break;
+    case "auto":setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);break;default:break;}
+  });}
+ }
+ @Override public void onConfigurationChanged(Configuration configuration){super.onConfigurationChanged(configuration);applyFullscreen();}
+ @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus&&fullscreen)applyFullscreen();}
  private boolean local(Uri uri){return "https".equals(uri.getScheme())&&HOST.equals(uri.getHost())&&uri.getPort()==-1;}
  @Override public void onCreate(Bundle b){super.onCreate(b);web=new WebView(this);setContentView(web);
   WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
@@ -48,7 +78,7 @@ public final class MainActivity extends Activity {
     return true;
    }
   });
-  vision=new VisionBridge(this,web);web.addJavascriptInterface(vision,"HongzhongNative");updates=new PublicUpdater(this);web.addJavascriptInterface(updates,"HongzhongUpdates"); web.loadUrl("https://"+HOST+"/index.html");
+  vision=new VisionBridge(this,web);web.addJavascriptInterface(vision,"HongzhongNative");updates=new PublicUpdater(this);web.addJavascriptInterface(updates,"HongzhongUpdates");web.addJavascriptInterface(new DisplayBridge(),"HongzhongDisplay"); web.loadUrl("https://"+HOST+"/index.html");
  }
  @Override public void onRequestPermissionsResult(int requestCode,String[] perms,int[] grants){super.onRequestPermissionsResult(requestCode,perms,grants);
   if(requestCode==301&&pendingCamera!=null){PermissionRequest req=pendingCamera;pendingCamera=null;
@@ -61,5 +91,5 @@ public final class MainActivity extends Activity {
  }
  void openModelPicker(){if(!active)return;try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,303);}catch(Exception e){}} @Override protected void onResume(){super.onResume();active=true;if(web!=null)web.onResume();if(updates!=null)updates.checkDaily();}
  @Override protected void onPause(){active=false;if(web!=null){web.evaluateJavascript("document.getElementById('stopCamera')?.click()",null);web.onPause();}super.onPause();}
- @Override protected void onDestroy(){if(pendingFile!=null)pendingFile.onReceiveValue(null);if(pendingCamera!=null)pendingCamera.deny();if(vision!=null)vision.shutdown();if(updates!=null)updates.shutdown();if(web!=null){web.removeJavascriptInterface("HongzhongNative");web.removeJavascriptInterface("HongzhongUpdates");web.destroy();}super.onDestroy();}
+ @Override protected void onDestroy(){if(pendingFile!=null)pendingFile.onReceiveValue(null);if(pendingCamera!=null)pendingCamera.deny();if(vision!=null)vision.shutdown();if(updates!=null)updates.shutdown();if(web!=null){web.removeJavascriptInterface("HongzhongNative");web.removeJavascriptInterface("HongzhongUpdates");web.removeJavascriptInterface("HongzhongDisplay");web.destroy();}super.onDestroy();}
 }

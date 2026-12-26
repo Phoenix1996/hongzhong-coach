@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#123b31"><title>红中研习</title><link rel="stylesheet" href="style.css"></head>
 <body><main>
-<header><div class="brandmark" aria-hidden="true"><span>中</span></div><div><div class="brandname">红中研习</div><small>离线牌效 · v0.3.1</small></div><span class="badge">端侧识别</span></header>
+<header><div class="brandmark" aria-hidden="true"><span>中</span></div><div><div class="brandname">红中研习</div><small>离线牌效 · v0.3.2</small></div><div class="display-controls"><select id="orientationSelect" aria-label="屏幕方向" hidden><option value="auto">自动方向</option><option value="landscape">横屏</option><option value="portrait">竖屏</option></select><button id="fullscreenToggle" aria-pressed="false" type="button" hidden>全屏</button></div></header>
 <section id="livePanel" class="live-panel"><div class="panel-heading"><h2><span class="dot"></span> 牌桌视野</h2><span id="cameraState" class="state">待开启</span></div>
 <div class="camera-actions"><button id="startCamera" class="primary">◉ 开启相机</button><button id="stopCamera" class="quiet">停止</button><label class="file-button">导入图片<input id="photoInput" type="file" accept="image/*"></label></div>
 <div id="visionStage" hidden><video id="camera" playsinline muted hidden></video><img id="photoPreview" hidden alt="导入图片"><canvas id="regionOverlay"></canvas><span class="view-hint">自动区分 · 必要时拖框校正</span></div>

@@ -33,3 +33,11 @@ function drawObservation(mapped,{inspect=false}={}){
 el('visible').addEventListener('input',showKnown);showKnown();
 
 setupVision({onObservation:drawObservation,onSnapshot:snapshot=>{hand.splice(0,hand.length,...snapshot.hand);if(snapshot.completeTable){observedVisible=null;el('visible').value=compact(snapshot.visible);el('melds').value=snapshot.melds.map(compact).join(';');showKnown()}else if(snapshot.publicObserved){observedVisible=snapshot.visible;showKnown()}draw()}});
+
+// Native Android immersive display and orientation controls. Browser builds
+// follow device orientation and use the standard Fullscreen API if available.
+const display=window.HongzhongDisplay,orientationControl=el('orientationSelect'),fullButton=el('fullscreenToggle');
+let fullView=false;
+const showFullState=active=>{fullView=active;fullButton.textContent=active?'退出全屏':'全屏';fullButton.setAttribute('aria-pressed',String(active));};
+if(display){orientationControl.hidden=false;fullButton.hidden=false;orientationControl.onchange=()=>display.setOrientation(orientationControl.value);fullButton.onclick=()=>{display.setFullscreen(!fullView);showFullState(!fullView);};}
+else if(document.fullscreenEnabled&&document.documentElement.requestFullscreen){fullButton.hidden=false;fullButton.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{showFullState(!!document.fullscreenElement);}};document.addEventListener('fullscreenchange',()=>showFullState(!!document.fullscreenElement));}
