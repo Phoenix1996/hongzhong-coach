@@ -14,3 +14,28 @@ test('自动识别斜向13张近端手牌和散乱公开牌，完全无需手动
 test('自动切换摸牌前后，缺牌和低置信度时不提交',()=>{const row=n=>Array.from({length:n},(_,i)=>({tile:i%9,confidence:.94,box:[.1+i*.054,.67,.145+i*.054,.78]}));assert.equal(inferAutoTable(row(14)).zones.hand.length,14);assert.equal(inferAutoTable(row(12)).autoStatus,'uncertain');let low=row(13);low[5].confidence=.52;assert.equal(inferAutoTable(low).autoStatus,'uncertain');assert.equal(inferAutoTable(row(10),{expectedHand:[10,11],ownMeldCount:1}).autoPublic,false)});
 test('两组临近等价手牌候选不能冒猜',()=>{const row=y=>Array.from({length:13},(_,i)=>({tile:i%9,confidence:.94,box:[.1+i*.055,y,.145+i*.055,y+.04]}));const r=inferAutoTable([...row(.69),...row(.74)]);assert.equal(r.autoStatus,'uncertain')});
 test('连续快照仅在有明确座位且合法变动时推断吃碰杠',()=>{const d=t=>({tile:t,confidence:.95,box:[0,0,.1,.1]});const before={river0:[d(3)],river1:[],river2:[],river3:[],ownMeld0:[],opponentMeld1:[],opponentMeld2:[],opponentMeld3:[]};const after={...before,river0:[],opponentMeld1:[d(3),d(3),d(3)]};assert.deepEqual(inferClaimTransition(before,after),{kind:'碰',tile:3,from:0,to:1});assert.deepEqual(inferClaimTransition(before,{...after,opponentMeld1:[d(2),d(3),d(4)]}),{kind:'吃',tile:3,from:0,to:1});assert.deepEqual(inferClaimTransition(before,{...after,opponentMeld1:[d(3),d(3),d(3),d(3)]}),{kind:'杠',tile:3,from:0,to:1});assert.equal(inferClaimTransition({riverMix:[d(3)]},after),null);assert.equal(inferClaimTransition(before,{...after,opponentMeld1:[],opponentMeld2:[d(2),d(3),d(4)]}),null)});
+
+test('稍分离的第14张必须依据最近稳定手牌，混合公开牌不能误计入',async()=>{
+ const {parse,analyze14}=await import('../engine.mjs');
+ const tiles=parse('123456789m111p2s');
+ const box=(tile,x,y=.68)=>({tile,confidence:.96,box:[x,y,x+.037,y+.16]});
+ const row=tiles.map((t,i)=>box(t,.07+i*.05)),draw=box(27,.77),inLine=box(27,.72);
+ const before=inferAutoTable(row);
+ assert.equal(before.zones.hand.length,13);
+ assert.equal(analyze14(inferAutoTable([...row,inLine]).zones.hand.map(d=>d.tile)).won,true);
+ let unknown=inferAutoTable([...row,draw]);
+ assert.equal(unknown.drawStatus,'ambiguous');assert.equal(unknown.completeZones.length,0);assert.equal(unknown.zones.autoPublic.length,0);
+ let known=inferAutoTable([...row,draw],{previous:before});
+ assert.equal(known.zones.hand.length,14);assert.equal(known.zones.autoPublic.length,0);assert.equal(analyze14(known.zones.hand.map(d=>d.tile)).won,true);
+ assert.equal(inferAutoTable([...row,draw],{previous:known}).zones.hand.length,14);
+ assert.equal(inferAutoTable(row,{previous:known}).zones.hand.length,13);
+ const publicTile={...draw,box:[.77,.68,.807,.84]};
+ const prevPublic={...before,zones:{...before.zones,autoPublic:[publicTile]}};
+ const publicResult=inferAutoTable([...row,publicTile],{previous:prevPublic});
+ assert.equal(publicResult.zones.hand.length,13);assert.equal(publicResult.zones.autoPublic.length,1);
+ const movedPublic=box(1,.31,.25);
+ let ambiguous=inferAutoTable([...row,draw,movedPublic],{previous:before});
+ assert.equal(ambiguous.completeZones.length,0);assert.equal(ambiguous.zones.autoPublic.length,1);
+ const distant=box(27,.77,.37);
+ assert.equal(inferAutoTable([...row,distant],{previous:before}).zones.autoPublic.length,1);
+});

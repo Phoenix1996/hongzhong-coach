@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Frames stay in memory. Explicit model download uses only the pinned upstream HTTPS URL. */
 final class VisionBridge {
- private static final String MODEL_URL="https://raw.githubusercontent.com/nikmomo/Mahjong-YOLO/main/models/nano/mahjong-yolo26n.onnx";
+ private static final String MODEL_URL="https://raw.githubusercontent.com/nikmomo/Mahjong-YOLO/c0d407dded10cf7312c95622cb3e3885ed075ae0/models/nano/mahjong-yolo26n.onnx";
  private static final int MODEL_BYTES=9_888_272;
  private final MainActivity activity;private final WebView web;
  private final ExecutorService worker=Executors.newSingleThreadExecutor();

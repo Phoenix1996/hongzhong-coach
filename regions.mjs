@@ -46,7 +46,7 @@ function normalizedBox(d,i){
  return {d:{...d,x:(l+r)/2},i,x:(l+r)/2,y:(t+b)/2,w:r-l,h:b-t,area:(r-l)*(b-t)};
 }
 // Coherent nearest row from geometry, not a learned ownership classifier.
-export function inferAutoTable(detections,{expectedHand=[13,14],ownMeldCount=0}={}){
+function inferRowTable(detections,{expectedHand=[13,14],ownMeldCount=0}={}){
  const counts=Array.isArray(expectedHand)?expectedHand:[expectedHand],p=detections.map(normalizedBox).filter(Boolean).slice(0,160);
  const rows=new Map();
  for(let i=0;i<p.length;i++)for(let j=i+1;j<p.length;j++){
@@ -84,6 +84,35 @@ export function inferAutoTable(detections,{expectedHand=[13,14],ownMeldCount=0}=
  try{autoRegion=rectangle(Math.min(...hand.map(d=>d.box[0]))-.007,Math.min(...hand.map(d=>d.box[1]))-.007,Math.max(...hand.map(d=>d.box[2]))+.007,Math.max(...hand.map(d=>d.box[3]))+.007)}catch{return unassigned}
  const valid=hand.every(d=>Number.isInteger(d.tile)&&d.tile>=0&&d.tile<28&&d.confidence>=.8)&&hand.every(d=>hand.filter(q=>q.tile===d.tile).length<=4);
  return {zones:{hand,autoPublic:other},completeZones:valid?['hand']:[],rejected:[],autoStatus:valid?'detected':'uncertain',autoRegion,autoPublic:valid&&ownMeldCount===0};
+}
+// A tile slightly apart from a complete concealed row may be the fresh draw.
+// It is never added to public counts while ownership is ambiguous. Promote
+// only with a recent stable hand at the same position and stable public context.
+export function inferAutoTable(detections,options={}){
+ const result=inferRowTable(detections,options),row=result.zones.hand,others=result.zones.autoPublic;
+ const wanted=Array.isArray(options.expectedHand)?options.expectedHand:[options.expectedHand??13,options.expectedHand??14];
+ if(result.autoStatus!=='detected'||!row||!others||row.length!==Math.min(...wanted)||!wanted.includes(row.length+1))return result;
+ const points=row.map(normalizedBox).sort((a,b)=>a.x-b.x),first=points[0],last=points.at(-1);
+ if(!first||!last||last.x-first.x<.15)return result;
+ const mw=median(points.map(q=>q.w)),mh=median(points.map(q=>q.h)),slope=(last.y-first.y)/(last.x-first.x);
+ const near=others.map(normalizedBox).filter(q=>q&&q.w>=mw*.65&&q.w<=mw*1.5&&q.h>=mh*.65&&q.h<=mh*1.5&&Math.abs(q.y-first.y-slope*(q.x-first.x))<=mh*.23&&((q.x<first.x&&first.x-q.x<=mw*4.5)||(q.x>last.x&&q.x-last.x<=mw*4.5)));
+ if(!near.length)return result;
+ const previous=options.previous,oldHand=previous?.zones?.hand??[],oldPublic=previous?.zones?.autoPublic??[];
+ const same=(a,b)=>a.tile===b.tile&&a.confidence>=.8&&b.confidence>=.8&&Array.isArray(a.box)&&Array.isArray(b.box)&&Math.abs((a.box[0]+a.box[2]-b.box[0]-b.box[2])/2)<=mw*.55&&Math.abs((a.box[1]+a.box[3]-b.box[1]-b.box[3])/2)<=mh*.30;
+ const matchSet=(a,b)=>{if(a.length!==b.length)return false;const remaining=[...b];return a.every(d=>{const i=remaining.findIndex(q=>same(d,q));if(i<0)return false;remaining.splice(i,1);return true;});};
+ const priorTrusted=previous?.completeZones?.includes('hand')&&previous.autoPublic===true;
+ if(priorTrusted&&near.every(q=>oldPublic.some(d=>same(q.d,d))))return result;
+ if(near.length===1&&priorTrusted){
+  const candidate=near[0],d=candidate.d,remaining=others.filter((_,i)=>i!==candidate.i);
+  const combined=[...row,d].sort((a,b)=>a.x-b.x);
+  const sameOldRow=matchSet(row,oldHand),sameOldFull=matchSet(combined,oldHand);
+  const knownPublic=oldPublic.some(q=>same(d,q));
+  if(Number.isInteger(d.tile)&&d.tile>=0&&d.tile<28&&d.confidence>=.8&&!knownPublic&&(sameOldRow||sameOldFull)&&matchSet(remaining,oldPublic)&&combined.every(t=>combined.filter(v=>v.tile===t.tile).length<=4)){
+   const box=rectangle(Math.min(...combined.map(t=>t.box[0]))-.007,Math.min(...combined.map(t=>t.box[1]))-.007,Math.max(...combined.map(t=>t.box[2]))+.007,Math.max(...combined.map(t=>t.box[3]))+.007);
+   return {...result,zones:{hand:combined,autoPublic:remaining},completeZones:['hand'],autoRegion:box,drawStatus:'isolated'};
+  }
+ }
+ const ids=new Set(near.map(q=>q.i));return {...result,zones:{hand:row,autoPublic:others.filter((_,i)=>!ids.has(i)),unassigned:near.map(q=>q.d)},completeZones:[],autoStatus:'uncertain',autoPublic:false,drawStatus:'ambiguous'};
 }
 function multisetDelta(before,after){
  const a=before.map(d=>d.tile),b=after.map(d=>d.tile);

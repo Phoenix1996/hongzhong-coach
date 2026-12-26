@@ -1,7 +1,7 @@
 # 2026-12-26 识别模型实测与采用边界
 
 ## 数据与候选
-- [Mahjong-YOLO](https://github.com/nikmomo/Mahjong-YOLO) 的 2026-12 YOLO26n ONNX。模型元数据真实 AGPL-3.0（Ultralytics）；仓库代码 MIT 不等于权重 MIT。个人本地试验使用；正式分发/集成须遵守模型和相关代码许可证，暂不把权重提交入仓库。下载官方 raw URL `https://raw.githubusercontent.com/nikmomo/Mahjong-YOLO/main/models/nano/mahjong-yolo26n.onnx`，实测 9,888,272 bytes，SHA256 e810bd3017181b5ed60696bbe23148a8750b1654a25567818fbf0a336c6cffe0。只使用 ONNX，不运行未审查第三方 pickle。
+- [Mahjong-YOLO](https://github.com/nikmomo/Mahjong-YOLO) 的 2026-12 YOLO26n ONNX。模型元数据真实 AGPL-3.0（Ultralytics）；仓库代码 MIT 不等于权重 MIT。个人本地试验使用；正式分发/集成须遵守模型和相关代码许可证，暂不把权重提交入仓库。下载官方 raw URL `https://raw.githubusercontent.com/nikmomo/Mahjong-YOLO/c0d407dded10cf7312c95622cb3e3885ed075ae0/models/nano/mahjong-yolo26n.onnx`，实测 9,888,272 bytes，SHA256 e810bd3017181b5ed60696bbe23148a8750b1654a25567818fbf0a336c6cffe0。只使用 ONNX，不运行未审查第三方 pickle。
 - ONNX input [1,3,640,640] float32 RGB letterbox /255; output [1,42,8400]，4 个 xywh 和 38 类概率，无内置 NMS。元数据 names 映射须读取而非猜测。红五统一为普通五，7z 映射红中，风/白发/UNKNOWN 标为不支持，不默认为红中。图像和摄像头不上传。
 - [Kaggle 实体照片](https://www.kaggle.com/datasets/shinz114514/mahjong-hand-photos-taken-with-mobile-camera)公开 API 返回 MIT、257 张 PNG、2.229GB，无标注文件。仅下载 000001、000004 两张并缩放至长边 ≤1100、高≤800；原图及缩图均不提交。此数据源与模型作者所用来源相同，不能用作独立泛化评测。
 

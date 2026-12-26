@@ -24,3 +24,22 @@ test('稳定手牌立即自动分析，公开区变化时回退并去重',async(
  mapped.completeZones=[];assert.equal(evalFrame().status,'waiting');
  mapped.completeZones=['hand'];assert.equal(evalFrame().status,'waiting');assert.equal(evalFrame().status,'waiting');assert.equal(evalFrame().status,'update');
 });
+
+test('连续13→分离14→打出后13 的自动建议不会把摸牌计成公开牌',async()=>{
+ const {AutomaticAdvice}=await import('../vision.mjs'),{inferAutoTable}=await import('../regions.mjs'),{parse,analyze14}=await import('../engine.mjs');
+ const advisor=new AutomaticAdvice(),handGate=new StableTable(),tableGate=new StableTable();
+ const row=parse('123456789m111p2s').map((tile,i)=>({tile,confidence:.96,box:[.07+i*.05,.68,.107+i*.05,.84]}));
+ const draw={tile:27,confidence:.96,box:[.77,.68,.807,.84]};
+ let previous=null;
+ function frame(detections){
+  const mapped=inferAutoTable(detections,{previous}),table=tableGate.update(mapped),hand=handGate.update({zones:{hand:mapped.zones.hand},completeZones:mapped.completeZones});
+  if(table.snapshot?.publicObserved&&['stable','unchanged'].includes(table.status))previous=mapped;
+  return advisor.update(table,hand);
+ }
+ assert.equal(frame(row).status,'waiting');assert.equal(frame(row).status,'waiting');assert.equal(frame(row).snapshot.hand.length,13);
+ assert.equal(frame([...row,draw]).status,'waiting');assert.equal(frame([...row,draw]).status,'waiting');
+ const win=frame([...row,draw]);assert.equal(win.status,'update');assert.equal(win.snapshot.hand.length,14);assert.deepEqual(win.snapshot.visible,[]);assert.equal(analyze14(win.snapshot.hand).won,true);
+ assert.equal(frame([...row,draw]).status,'unchanged');
+ assert.equal(frame(row).status,'waiting');frame(row);assert.equal(frame(row).snapshot.hand.length,13);
+ assert.equal(frame(row.slice(0,12)).status,'waiting');
+});

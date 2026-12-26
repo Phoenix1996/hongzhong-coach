@@ -68,11 +68,11 @@ export function setupVision({onTiles,onSnapshot,onObservation,onAutoAdvice,onAdv
  for(const [k,v] of Object.entries(zoneNames))if(!['autoPublic','unassigned'].includes(k))$('regionSelect').append(new Option(v,k));
  const native=nativeVision(),model=()=>native??window.HongzhongVision;
  const tableGate=new StableTable(),handGate=new StableTable(),adviceGate=new AutomaticAdvice();
- let stream=null,timer=null,busy=false,epoch=0,confirmed=null,source=null,regions={},boxes=[],drag=null,mode='photo',manualEdited=null,frozen=false,revision=0,queued=null,autoRegion=null,previousRouted=null,lastClaim=null;
+ let stream=null,timer=null,busy=false,epoch=0,confirmed=null,source=null,regions={},boxes=[],drag=null,mode='photo',manualEdited=null,frozen=false,revision=0,queued=null,autoRegion=null,previousRouted=null,lastClaim=null,previousAuto=null,previousAutoAt=0;
  const say=s=>status.textContent=s;
  const ready=()=>!!model()?.detect&&(typeof model().available!=='function'||model().available());
  const expected=()=>($('baseHand').value==='auto'?[13,14]:[Number($('baseHand').value)]).map(n=>n-3*Number($('ownCount').value));
- function resetDecision(){revision++;queued=null;tableGate.reset();handGate.reset();adviceGate.reset();autoRegion=null;previousRouted=null;lastClaim=null;$('claimEvent').textContent='未确认吃碰杠；混合牌海无法直接归属座位。';confirmed=null;manualEdited=null;$('applyVision').disabled=true;$('candidateEditor').replaceChildren();}
+ function resetDecision(){revision++;queued=null;tableGate.reset();handGate.reset();adviceGate.reset();autoRegion=null;previousRouted=null;lastClaim=null;previousAuto=null;previousAutoAt=0;$('claimEvent').textContent='未确认吃碰杠；混合牌海无法直接归属座位。';confirmed=null;manualEdited=null;$('applyVision').disabled=true;$('candidateEditor').replaceChildren();}
  const pause=()=>{document.body.classList.remove('live');$('cameraState').textContent='待开启';onObservation?.(null);epoch++;queued=null;frozen=false;clearInterval(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;source=null;boxes=[];resetDecision();paint();};
  function mediaRect(){
   const b=stage.getBoundingClientRect(),w=source?.videoWidth||source?.naturalWidth,h=source?.videoHeight||source?.naturalHeight;
@@ -117,16 +117,16 @@ export function setupVision({onTiles,onSnapshot,onObservation,onAutoAdvice,onAdv
    const detected=await model().detect(cv.getImageData(0,0,crop.outW,crop.outH),{domain:mode});
    if(stale())return;boxes=remapCropped(Array.isArray(detected)?detected:[],crop.normalized);paint();
    if(kind==='inspect'){const mapped=target?mapDetections(boxes,{[zone]:target},{expectedHand:expected()}):inferAutoTable(boxes,{expectedHand:expected()});onObservation?.(mapped,{inspect:true});say(zoneNames[zone]+'近景候选 '+boxes.length+' 张，仅供核对，不改动手牌或牌海');return}
-   const ownCount=Number($('ownCount').value);const mapped=regions.hand?mapDetections(boxes,regions,{full:$('fullTable').checked,ownMeldCount:ownCount,expectedHand:expected()}):inferAutoTable(boxes,{expectedHand:expected(),ownMeldCount:ownCount});
+   const ownCount=Number($('ownCount').value);const mapped=regions.hand?mapDetections(boxes,regions,{full:$('fullTable').checked,ownMeldCount:ownCount,expectedHand:expected()}):inferAutoTable(boxes,{expectedHand:expected(),ownMeldCount:ownCount,previous:camera&&Date.now()-previousAutoAt<=10000?previousAuto:null});
    autoRegion=mapped.autoRegion??null;paint();onObservation?.(mapped);
    if(!regions.hand&&!mapped.zones.hand){tableGate.reset();handGate.reset();adviceGate.reset();if(camera&&$('autoVision').checked)onAdvicePaused?.();confirmed=null;$('applyVision').disabled=true;say('暂未确定近端手牌；请将自己的牌放在画面下方，必要时手动画框。');return}
-   const outcome=tableGate.update(mapped),snapshot=outcome.snapshot;const handOnly=handGate.update({zones:{hand:mapped.zones.hand},completeZones:mapped.completeZones.includes('hand')?['hand']:[]});
+   const outcome=tableGate.update(mapped),snapshot=outcome.snapshot;if(camera&&!regions.hand&&snapshot?.publicObserved&&(outcome.status==='stable'||outcome.status==='unchanged')){previousAuto=mapped;previousAutoAt=Date.now();}const handOnly=handGate.update({zones:{hand:mapped.zones.hand},completeZones:mapped.completeZones.includes('hand')?['hand']:[]});
    if(camera){const advice=adviceGate.update(outcome,handOnly,$('autoVision').checked);
     if(advice.status==='update'){decide(advice.snapshot);if(onAutoAdvice)onAutoAdvice();else $('analyze').click();}
     else if(advice.status==='waiting')onAdvicePaused?.();
    }
    if(camera&&outcome.status==='stable'&&snapshot.completeTable){const routed={...mapped.zones};if(ownCount===0)routed.ownMeld0=[];const event=inferClaimTransition(previousRouted,routed);previousRouted=Object.fromEntries(Object.entries(routed).filter(([k,v])=>Array.isArray(v)&&v.every(d=>d?.tile!==undefined)).map(([k,v])=>[k,v.map(d=>({...d}))]));if(event){lastClaim=event;const seat=['自己','下家','对家','上家'];$('claimEvent').textContent='候选：'+seat[event.to]+event.kind+seat[event.from]+'的'+names[event.tile]+'（按稳定画面推断，请核对）';}}
-   if(outcome.status==='uncertain'){const usable=handOnly.status==='stable'||handOnly.status==='unchanged';confirmed=usable?handOnly.snapshot:null;$('applyVision').disabled=!usable;say(usable?'公开牌候选不稳定，仍可确认手牌。':'手牌数量不符、遮挡或低置信度；暂停自动更新。');if(!camera)showReview(mapped);return}
+   if(outcome.status==='uncertain'){const usable=handOnly.status==='stable'||handOnly.status==='unchanged';confirmed=usable?handOnly.snapshot:null;$('applyVision').disabled=!usable;say(mapped.drawStatus==='ambiguous'?'侧边牌可能是刚摸到的牌；暂不算入牌海，也不猜当前回合。':usable?'公开牌候选不稳定，仍可确认手牌。':'手牌数量不符、遮挡或低置信度；暂停自动更新。');if(!camera&&mapped.drawStatus!=='ambiguous')showReview(mapped);return}
    if(outcome.status==='stable'||(!camera&&snapshot)){
     confirmed=snapshot;$('applyVision').disabled=false;say((mapped.autoStatus?'自动判断':'稳定识别')+'手牌 '+snapshot.hand.length+' 张'+(snapshot.publicObserved?'，其他可见牌 '+snapshot.visible.length+' 张':snapshot.completeTable?'，公开牌 '+snapshot.visible.length+' 张':'（公开牌待确认）')+'。');
     if(camera&&$('autoVision').checked){say(snapshot.publicObserved?'自动手牌及当前可见牌已更新；不推断未拍到的牌。':snapshot.completeTable?'手牌建议已更新；公开牌仍须确认。':'已更新手牌建议；公开牌候选待确认。')}
