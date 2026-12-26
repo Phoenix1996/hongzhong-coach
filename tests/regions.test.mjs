@@ -16,3 +16,23 @@ test('两组临近等价手牌候选不能冒猜',()=>{const row=y=>Array.from({
 test('连续快照仅在有明确座位且合法变动时推断吃碰杠',()=>{const d=t=>({tile:t,confidence:.95,box:[0,0,.1,.1]});const before={river0:[d(3)],river1:[],river2:[],river3:[],ownMeld0:[],opponentMeld1:[],opponentMeld2:[],opponentMeld3:[]};const after={...before,river0:[],opponentMeld1:[d(3),d(3),d(3)]};assert.deepEqual(inferClaimTransition(before,after),{kind:'碰',tile:3,from:0,to:1});assert.deepEqual(inferClaimTransition(before,{...after,opponentMeld1:[d(2),d(3),d(4)]}),{kind:'吃',tile:3,from:0,to:1});assert.deepEqual(inferClaimTransition(before,{...after,opponentMeld1:[d(3),d(3),d(3),d(3)]}),{kind:'杠',tile:3,from:0,to:1});assert.equal(inferClaimTransition({riverMix:[d(3)]},after),null);assert.equal(inferClaimTransition(before,{...after,opponentMeld1:[],opponentMeld2:[d(2),d(3),d(4)]}),null)});
 
 test('竖向孤立手牌可转轴找牌列，混桌不随意换座位',()=>{const row=Array.from({length:14},(_,i)=>({tile:i%9,confidence:.94,box:[.43,.03+i*.065,.55,.10+i*.065]}));const falseOther={tile:-1,confidence:.474,box:[.43,.95,.55,.995]};let r=inferAutoTable([...row,falseOther]);assert.equal(r.autoStatus,'detected');assert.equal(r.zones.hand.length,14);assert.equal(r.zones.autoPublic.length,1);assert.ok(r.autoRegion.right-r.autoRegion.left<.2);row[1].confidence=.656;r=inferAutoTable([...row,falseOther]);assert.equal(r.autoStatus,'uncertain');assert.equal(r.zones.hand.length,14);assert.equal(r.completeZones.length,0)});
+
+test('首次自己副露候选须同时满足手牌移除、近端合法组及公开区对应来牌消失',async()=>{
+ const {inferFirstOwnMeld}=await import('../regions.mjs');
+ const tile=(t,x,y=.8,w=.04,h=.09)=>({tile:t,confidence:.95,box:[x-w/2,y-h/2,x+w/2,y+h/2]});
+ const oldTiles=[3,3,0,1,2,4,5,6,7,8,9,10,11],old=oldTiles.map((t,i)=>tile(t,.05+i*.052));
+ const hand=oldTiles.slice(2).map((t,i)=>tile(t,.05+i*.052));const river=[tile(3,.45,.4),tile(12,.55,.3)];
+ const exposed=[tile(3,.70),tile(3,.748),tile(3,.796)];
+ const before={completeZones:['hand'],autoPublic:true,zones:{hand:old,autoPublic:river}};
+ const current={completeZones:['hand'],zones:{hand,autoPublic:[river[1],...exposed]}};
+ const stableBefore=inferAutoTable([...old,...river]);const afterBoxes=[...hand,river[1],...exposed];
+ assert.equal(stableBefore.autoStatus,'detected');
+ assert.equal(inferAutoTable(afterBoxes).autoStatus,'uncertain');
+ const shorter=inferAutoTable(afterBoxes,{expectedHand:[10,11],ownMeldCount:1});
+ assert.equal(shorter.autoStatus,'detected');assert.equal(inferFirstOwnMeld(stableBefore,shorter).kind,'碰');
+ const r=inferFirstOwnMeld(before,current);assert.equal(r.kind,'碰');assert.deepEqual(r.tiles,[3,3,3]);assert.equal(r.source,null);assert.deepEqual(r.visible,[river[1]]);
+ assert.equal(inferFirstOwnMeld(before,{...current,zones:{hand,autoPublic:[...river,...exposed]}}),null);
+ assert.equal(inferFirstOwnMeld(before,{...current,zones:{hand,autoPublic:[river[1],...exposed.map(x=>({...x,box:x.box.map((y,i)=>i%2?y-.4:y)}))]}}),null);
+ assert.equal(inferFirstOwnMeld(before,{...current,zones:{hand,autoPublic:[river[1],...exposed.map((x,i)=>i?x:{...x,confidence:.6})]}}),null);
+ assert.equal(inferFirstOwnMeld({...before,autoPublic:false},current),null);
+});
