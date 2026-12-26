@@ -124,3 +124,38 @@ export function inferClaimTransition(previous,current){
  else if(t.length===3&&t[0]<27&&Math.floor(t[0]/9)===Math.floor(t[2]/9)&&t[1]===t[0]+1&&t[2]===t[1]+1&&(from+1)%4===to)kind='吃';
  return kind?{kind,tile:river.removed[0],from,to}:null;
 }
+
+// First exposed group candidate: require a previously known closed hand, one
+// immediately observed legal claim, and a distinct nearby coherent group.
+// Unordered public detections never identify the source seat. This result is
+// a hypothesis, not an automatic write to the player's confirmed melds.
+export function inferFirstOwnMeld(previous,current,{chi=true}={}){
+ if(!previous?.completeZones?.includes('hand')||previous.autoPublic!==true||!current?.completeZones?.includes('hand'))return null;
+ const old=previous.zones.hand??[],hand=current.zones.hand??[],pubBefore=previous.zones.autoPublic??[],other=current.zones.autoPublic??[];
+ if(old.length!==13||![10,11].includes(hand.length))return null;
+ const good=d=>Number.isInteger(d.tile)&&d.tile>=0&&d.tile<28&&Number.isFinite(d.confidence)&&d.confidence>=.8&&normalizedBox(d,0);
+ if(![...old,...hand,...pubBefore,...other].every(good))return null;
+ const delta=multisetDelta(old,hand);if(delta.added.length||delta.removed.length!==13-hand.length)return null;
+ const row=hand.map(normalizedBox).filter(Boolean).sort((a,b)=>a.x-b.x);
+ if(row.length!==hand.length)return null;
+ const mw=median(row.map(q=>q.w)),mh=median(row.map(q=>q.h));const first=row[0],last=row.at(-1),slope=(last.y-first.y)/(last.x-first.x);
+ if(!Number.isFinite(slope)||Math.abs(slope)>.6)return null;
+ // A meld is outside the concealed row, nearby and at the same depth;
+ // never search an arbitrary opponent's distant piles for matching values.
+ const candidates=other.map(normalizedBox).filter(q=>q&&q.w>=mw*.5&&q.w<=mw*1.9&&q.h>=mh*.5&&q.h<=mh*1.9&&Math.abs(q.y-first.y-slope*(q.x-first.x))<=mh*.55&&(q.x<first.x-mw*1.0||q.x>last.x+mw*1.0)).sort((a,b)=>a.x-b.x);
+ const groupSize=delta.removed.length+1,solutions=[];
+ for(let i=0;i+groupSize<=candidates.length;i++){
+  const group=candidates.slice(i,i+groupSize);if(group.some((q,j)=>j&&(q.x-group[j-1].x<mw*.30||q.x-group[j-1].x>mw*1.55)))continue;
+  if(group[0].x>first.x&&group.at(-1).x<last.x||group[0].x<first.x&&group.at(-1).x>last.x)continue;
+  const gap=group[0].x>last.x?group[0].x-last.x:first.x-group.at(-1).x;if(gap>mw*4)continue;
+  const tiles=group.map(q=>q.d.tile).sort((a,b)=>a-b);if(tiles.includes(27))continue;
+  const kind=tiles.every(t=>t===tiles[0])?(groupSize===4?'杠':'碰'):chi&&groupSize===3&&Math.floor(tiles[0]/9)===Math.floor(tiles[2]/9)&&tiles[1]===tiles[0]+1&&tiles[2]===tiles[1]+1?'吃':null;
+  if(!kind)continue;
+  const taken=multisetDelta(delta.removed.map(tile=>({tile})),group.map(q=>q.d));if(taken.removed.length||taken.added.length!==1)continue;
+  const remaining=other.filter((_,j)=>!group.some(q=>q.i===j));const riverChange=multisetDelta(pubBefore,remaining);
+  if(riverChange.added.length||riverChange.removed.length!==1||riverChange.removed[0]!==taken.added[0])continue;
+  const all=[...hand,...other].map(d=>d.tile);if(all.some(t=>all.filter(x=>x===t).length>4))continue;
+  solutions.push({kind,tiles,claimed: taken.added[0],source:null,group:group.map(q=>q.d),hand,visible:remaining});
+ }
+ return solutions.length===1?solutions[0]:null;
+}
