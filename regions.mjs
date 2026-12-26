@@ -46,14 +46,15 @@ function normalizedBox(d,i){
  return {d:{...d,x:(l+r)/2},i,x:(l+r)/2,y:(t+b)/2,w:r-l,h:b-t,area:(r-l)*(b-t)};
 }
 // Coherent nearest row from geometry, not a learned ownership classifier.
-export function inferAutoTable(detections,{expectedHand=[13,14],ownMeldCount=0}={}){
+function inferHorizontal(detections,{expectedHand=[13,14],ownMeldCount=0}={}){
  const counts=Array.isArray(expectedHand)?expectedHand:[expectedHand],p=detections.map(normalizedBox).filter(Boolean).slice(0,160);
+ const points=p.filter(q=>!(q.d.tile<0&&q.d.confidence<.60));
  const rows=new Map();
- for(let i=0;i<p.length;i++)for(let j=i+1;j<p.length;j++){
-  const a=p[i],b=p[j],dx=b.x-a.x;if(Math.abs(dx)<.12)continue;
+ for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++){
+  const a=points[i],b=points[j],dx=b.x-a.x;if(Math.abs(dx)<.12)continue;
   const slope=(b.y-a.y)/dx;if(Math.abs(slope)>.60)continue;
   const typicalH=(a.h+b.h)/2,typicalW=(a.w+b.w)/2;
-  const near=p.filter(q=>Math.abs(q.y-(a.y+slope*(q.x-a.x)))<=Math.max(.009,.26*typicalH)&&q.w>=typicalW*.48&&q.w<=typicalW*2&&q.h>=typicalH*.48&&q.h<=typicalH*2).sort((x,y)=>x.x-y.x);
+  const near=points.filter(q=>Math.abs(q.y-(a.y+slope*(q.x-a.x)))<=Math.max(.009,.26*typicalH)&&q.w>=typicalW*.48&&q.w<=typicalW*2&&q.h>=typicalH*.48&&q.h<=typicalH*2).sort((x,y)=>x.x-y.x);
   const groups=[];let run=[];
   for(const q of near){if(run.length&&q.x-run.at(-1).x>2.6*typicalW){groups.push(run);run=[]}run.push(q)}if(run.length)groups.push(run);
   for(const g of groups){
@@ -84,6 +85,22 @@ export function inferAutoTable(detections,{expectedHand=[13,14],ownMeldCount=0}=
  try{autoRegion=rectangle(Math.min(...hand.map(d=>d.box[0]))-.007,Math.min(...hand.map(d=>d.box[1]))-.007,Math.max(...hand.map(d=>d.box[2]))+.007,Math.max(...hand.map(d=>d.box[3]))+.007)}catch{return unassigned}
  const valid=hand.every(d=>Number.isInteger(d.tile)&&d.tile>=0&&d.tile<28&&d.confidence>=.8)&&hand.every(d=>hand.filter(q=>q.tile===d.tile).length<=4);
  return {zones:{hand,autoPublic:other},completeZones:valid?['hand']:[],rejected:[],autoStatus:valid?'detected':'uncertain',autoRegion,autoPublic:valid&&ownMeldCount===0};
+}
+// Portrait hand-only photos may contain a vertical row. Consider the rotated
+// axis only when the image is dominated by nearly one full hand, never to
+// invent seat ownership on a crowded table.
+export function inferAutoTable(detections,options={}){
+ const original=inferHorizontal(detections,options);
+ if(original.zones.hand)return original;
+ const counts=Array.isArray(options.expectedHand)?options.expectedHand:[options.expectedHand??14,options.expectedHand??13];
+ const accepted=detections.map(normalizedBox).filter(Boolean);
+ if(accepted.length>Math.max(...counts)+3||accepted.length<Math.min(...counts))return original;
+ const rotated=accepted.map(q=>{const [l,t,r,b]=q.d.box;return {...q.d,box:[t,1-r,b,1-l],autoId:q.i};});
+ const result=inferHorizontal(rotated,options);
+ if(!result.zones.hand)return original;
+ const restore=d=>{const source=detections[d.autoId];return {...source,x:(source.box[1]+source.box[3])/2};};
+ const hand=result.zones.hand.map(restore),other=result.zones.autoPublic.map(restore);
+ const r=result.autoRegion;return {...result,zones:{hand,autoPublic:other},autoRegion:r?{left:1-r.bottom,top:r.left,right:1-r.top,bottom:r.right}:null};
 }
 function multisetDelta(before,after){
  const a=before.map(d=>d.tile),b=after.map(d=>d.tile);
