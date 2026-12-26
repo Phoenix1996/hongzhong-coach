@@ -6,6 +6,8 @@ export function nativeVision() {
  return {
   available:()=>bridge.modelReady(),
   importModel:()=>bridge.chooseModel(),
+  downloadModel:()=>bridge.downloadModel(),
+  loading:()=>bridge.modelLoading(),
   detect(data){if(!bridge.modelReady())return Promise.reject(Error('请先导入模型'));
    const cv=document.createElement('canvas');cv.width=data.width;cv.height=data.height;cv.getContext('2d').putImageData(data,0,0);
    const jpg=cv.toDataURL('image/jpeg',.87).split(',')[1];const id=String(++seq);

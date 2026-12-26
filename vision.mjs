@@ -19,7 +19,8 @@ export class StableTable {
  update(frame){
   const fail=()=>{this.key='';this.streak=0;return {status:'uncertain'}};
   const {zones={},completeZones=[]}=frame??{};
-  const required=['hand','river0','river1','river2','river3','opponentMelds','ownMelds'];
+  const rivers=completeZones.includes('riverMix')?['riverMix']:['river0','river1','river2','river3'];
+  const required=['hand',...rivers,'opponentMelds','ownMelds'];
   if(!completeZones.includes('hand')||!Array.isArray(zones.hand))return fail();
   const full=required.every(k=>completeZones.includes(k)&&Array.isArray(zones[k]));
   function list(ds, threshold, sorted=false){
@@ -29,7 +30,7 @@ export class StableTable {
   const hand=list(zones.hand,this.minConfidence,true);if(!hand||!hand.length||hand.length>14)return fail();
   let visible=null,melds=null;
   if(full){
-    const groups=['river0','river1','river2','river3','opponentMelds'].map(k=>list(zones[k],this.minConfidence));
+    const groups=[...rivers,'opponentMelds'].map(k=>list(zones[k],this.minConfidence));
     const own=zones.ownMelds.map(g=>list(g,this.minConfidence,true));
     if(groups.some(g=>g===null)||own.some(g=>g===null||![3,4].includes(g.length)))return fail();
     visible=groups.flat().sort((a,b)=>a-b);melds=own;
@@ -45,17 +46,17 @@ export class StableTable {
 import {nativeVision} from './native-vision.mjs';
 import {rectangle,validRegion,mapDetections,zoneNames,remapCropped,cropPixels} from './regions.mjs';
 import {names} from './engine.mjs';
-export function setupVision({onTiles,onSnapshot}) {
+export function setupVision({onTiles,onSnapshot,onObservation}) {
  const $=id=>document.getElementById(id),video=$('camera'),photo=$('photoPreview'),status=$('visionStatus'),canvas=document.createElement('canvas'),stage=$('visionStage'),overlay=$('regionOverlay'),ctx=overlay.getContext('2d');
  for(const [k,v] of Object.entries(zoneNames))$('regionSelect').append(new Option(v,k));
  const native=nativeVision(),model=()=>native??window.HongzhongVision;
- const tableGate=new StableTable();
+ const tableGate=new StableTable(),handGate=new StableTable();
  let stream=null,timer=null,busy=false,epoch=0,confirmed=null,source=null,regions={},boxes=[],drag=null,mode='photo',manualEdited=null,frozen=false,revision=0,queued=null;
  const say=s=>status.textContent=s;
  const ready=()=>!!model()?.detect&&(typeof model().available!=='function'||model().available());
  const expected=()=>Number($('baseHand').value)-3*Number($('ownCount').value);
- function resetDecision(){revision++;queued=null;tableGate.reset();confirmed=null;manualEdited=null;$('applyVision').disabled=true;$('candidateEditor').replaceChildren();}
- const pause=()=>{epoch++;queued=null;frozen=false;clearInterval(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;source=null;boxes=[];resetDecision();paint();};
+ function resetDecision(){revision++;queued=null;tableGate.reset();handGate.reset();confirmed=null;manualEdited=null;$('applyVision').disabled=true;$('candidateEditor').replaceChildren();}
+ const pause=()=>{document.body.classList.remove('live');$('cameraState').textContent='待开启';onObservation?.(null);epoch++;queued=null;frozen=false;clearInterval(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;source=null;boxes=[];resetDecision();paint();};
  function mediaRect(){
   const b=stage.getBoundingClientRect(),w=source?.videoWidth||source?.naturalWidth,h=source?.videoHeight||source?.naturalHeight;
   if(!w||!h||!b.width||!b.height)return null;
@@ -71,9 +72,9 @@ export function setupVision({onTiles,onSnapshot}) {
  }
  overlay.onpointerdown=e=>{const p=point(e);if(!p)return;overlay.setPointerCapture(e.pointerId);drag={start:p,end:p};};
  overlay.onpointermove=e=>{if(!drag)return;drag.end=point(e);paint();};
- overlay.onpointerup=e=>{if(!drag)return;const p=point(e),start=drag.start;drag=null;if(!p)return;try{const r=rectangle(start.x,start.y,p.x,p.y),key=$('regionSelect').value;if(!validRegion(regions,key,r))throw Error('牌区重叠，请重新划定');regions[key]=r;resetDecision();say(zoneNames[key]+'已划定');paint();if(source===photo||frozen)scanStill();}catch(e){say(e.message);paint();}};
+ overlay.onpointerup=e=>{if(!drag)return;const p=point(e),start=drag.start;drag=null;if(!p)return;try{const r=rectangle(start.x,start.y,p.x,p.y),key=$('regionSelect').value;if(!validRegion(regions,key,r))throw Error('牌区重叠，请重新划定');regions[key]=r;resetDecision();onObservation?.(null);say(zoneNames[key]+'已划定');paint();if(source===photo||frozen)scanStill();}catch(e){say(e.message);paint();}};
  overlay.onpointercancel=()=>{drag=null;paint()};
- $('clearRegions').onclick=()=>{regions={};boxes=[];resetDecision();paint();say('已清空牌区，请重新划手牌区域');};
+ $('clearRegions').onclick=()=>{regions={};boxes=[];resetDecision();onObservation?.(null);paint();say('已清空牌区，请重新划手牌区域');};
  $('expectedControls').onchange=()=>{resetDecision();if(source===photo||frozen)scanStill();};
  function decide(snapshot){if(onSnapshot)onSnapshot(snapshot);else onTiles(snapshot.hand);}
  function showReview(mapped){
@@ -91,19 +92,22 @@ export function setupVision({onTiles,onSnapshot}) {
    if(!ready()){say('预览已开启；请在 Android 端导入指定 ONNX 模型。');return}
    let w=image.videoWidth||image.naturalWidth,h=image.videoHeight||image.naturalHeight;if(!w||!h)return;
    const zone=kind==='inspect'?$('regionSelect').value:'hand';
-   const target=kind==='inspect'?regions[zone]:regions.hand&&!$('fullTable').checked&&$('cropHand').checked?regions.hand:null;
+   const publicRegions=Object.keys(regions).some(k=>k!=='hand');
+   const target=kind==='inspect'?regions[zone]:regions.hand&&!publicRegions&&$('cropHand').checked?regions.hand:null;
    const crop=cropPixels(w,h,target);canvas.width=crop.outW;canvas.height=crop.outH;
    const cv=canvas.getContext('2d');cv.drawImage(image,crop.x,crop.y,crop.width,crop.height,0,0,crop.outW,crop.outH);
    const detected=await model().detect(cv.getImageData(0,0,crop.outW,crop.outH),{domain:mode});
    if(stale())return;boxes=remapCropped(Array.isArray(detected)?detected:[],crop.normalized);paint();
-   if(kind==='inspect'){say(zoneNames[zone]+'近景候选 '+boxes.length+' 张，仅供核对，不改动手牌或牌海');return}
-   if(!regions.hand){say('已经显示候选牌框，请先划定手牌区域');return}
+   if(kind==='inspect'){const mapped=mapDetections(boxes,{[zone]:regions[zone]},{expectedHand:expected()});onObservation?.(mapped,{inspect:true});say(zoneNames[zone]+'近景候选 '+boxes.length+' 张，仅供核对，不改动手牌或牌海');return}
    const mapped=mapDetections(boxes,regions,{full:$('fullTable').checked,ownMeldCount:Number($('ownCount').value),expectedHand:expected()});
-   const outcome=tableGate.update(mapped),snapshot=outcome.snapshot;
+   onObservation?.(mapped);
+   if(!regions.hand){say('已经显示候选牌框，请先划定手牌区域');return}
+   const outcome=tableGate.update(mapped),snapshot=outcome.snapshot;const handOnly=handGate.update({zones:{hand:mapped.zones.hand},completeZones:mapped.completeZones.includes('hand')?['hand']:[]});
+   if(camera&&autoVision.checked&&handOnly.status==='stable'){decide(handOnly.snapshot);analyze.click();}
    if(outcome.status==='uncertain'){confirmed=null;$('applyVision').disabled=true;say('手牌数量不符、遮挡或低置信度；暂停自动更新。');if(!camera)showReview(mapped);return}
    if(outcome.status==='stable'||(!camera&&snapshot)){
     confirmed=snapshot;$('applyVision').disabled=false;say('稳定识别 '+snapshot.hand.length+' 张'+(snapshot.completeTable?'，公开牌 '+snapshot.visible.length+' 张':'（牌海未完整覆盖）')+'。请检查后确认。');
-    if(camera&&$('autoVision').checked&&!snapshot.completeTable){decide(snapshot);$('analyze').click();say('已更新本地练习建议，请留意遮挡与误识。')}
+    if(camera&&$('autoVision').checked){decide({...snapshot,visible:null,melds:null,completeTable:false});$('analyze').click();say(snapshot.completeTable?'手牌建议已更新；公开牌仍须确认。':'已更新手牌建议；公开牌候选未计入。')}
     if(!camera)showReview(mapped);
    } else if(outcome.status==='stabilizing'){confirmed=null;$('applyVision').disabled=true;say('等待连续画面一致…');}
   }catch(e){if(!stale()){confirmed=null;$('applyVision').disabled=true;say('识别失败，请调整角度或手动输入。')}}finally{busy=false;if(queued){const q=queued;queued=null;frame(q.image,q.token,q.camera,q.kind)}}
@@ -113,16 +117,16 @@ export function setupVision({onTiles,onSnapshot}) {
  $('startCamera').onclick=async()=>{pause();photo.hidden=true;let token=epoch;try{
   if(!navigator.mediaDevices?.getUserMedia)throw Error('当前浏览器无相机接口');
   let s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
-  if(token!==epoch){s.getTracks().forEach(t=>t.stop());return}stream=s;video.srcObject=s;video.hidden=false;switchSource(video,'photo');await video.play();say('摄像头预览中；不录像、不上传。划定手牌区域开始识别。');paint();timer=setInterval(()=>frame(video,token,true),250);
+  if(token!==epoch){s.getTracks().forEach(t=>t.stop());return}stream=s;video.srcObject=s;video.hidden=false;document.body.classList.add('live');$('cameraState').textContent='识别中';switchSource(video,'photo');await video.play();say('摄像头预览中；不录像、不上传。划定手牌区域开始识别。');paint();timer=setInterval(()=>frame(video,token,true),250);
  }catch(e){say('无法开启摄像头：'+e.message)}};
  $('stopCamera').onclick=()=>{pause();photo.hidden=true;stage.hidden=true;say('摄像头已停止。')};
  $('photoInput').onchange=async e=>{pause();let f=e.target.files?.[0];if(!f)return;if(!f.type.startsWith('image/')||f.size>20*1024*1024){say('请选择小于20MB的图片。');return}
   const token=epoch,u=URL.createObjectURL(f);try{photo.src=u;photo.hidden=false;await photo.decode();if(token!==epoch)return;switchSource(photo,$('imageDomain').value);await frame(photo,token,false);}catch{say('无法读取图片。')}finally{URL.revokeObjectURL(u)}
  };
- $('freezeReview').onclick=()=>{if(!source){say('请先开启摄像头或导入图片');return}frozen=true;if(source===video)video.pause();resetDecision();scanStill();say('冻结当前画面，重新识别后可手动纠正。');};
- $('resumeVision').onclick=async()=>{if(!source)return;frozen=false;resetDecision();boxes=[];paint();if(source===video){try{await video.play();say('继续相机识别。')}catch{say('无法继续，请重新打开相机。')}}else scanStill();};
- $('inspectRegion').onclick=()=>{if(!source||!regions[$('regionSelect').value]){say('请先划定要放大的牌区。');return}frozen=true;if(source===video)video.pause();resetDecision();scanStill('inspect');};
+ $('freezeReview').onclick=()=>{if(!source){say('请先开启摄像头或导入图片');return}frozen=true;if(source===video){video.pause();$('cameraState').textContent='已冻结'}resetDecision();scanStill();say('冻结当前画面，重新识别后可手动纠正。');};
+ $('resumeVision').onclick=async()=>{if(!source)return;frozen=false;resetDecision();boxes=[];paint();if(source===video){try{await video.play();$('cameraState').textContent='识别中';say('继续相机识别。')}catch{say('无法继续，请重新打开相机。')}}else scanStill();};
+ $('inspectRegion').onclick=()=>{if(!source||!regions[$('regionSelect').value]){say('请先划定要放大的牌区。');return}frozen=true;if(source===video){video.pause();$('cameraState').textContent='近景核对'}resetDecision();scanStill('inspect');};
  $('applyVision').onclick=()=>{if(confirmed){decide(confirmed);$('analyze').click();say('已导入并分析，可随时点选纠正。')}};
- if(native){$('importModel').hidden=false;$('importModel').onclick=()=>native.importModel();window.__hongzhongModelStatus=msg=>say(msg);if(native.available())say('模型就绪，选择摄像头或图片。');}
+ if(native){const refresh=()=>{const ok=native.available();$('modelPanel').classList.toggle('ready',ok);$('modelBadge').textContent=ok?'已就绪':'未就绪';$('downloadModel').disabled=ok||native.loading();};$('importModel').hidden=false;$('downloadModel').hidden=false;$('importModel').onclick=()=>native.importModel();$('downloadModel').onclick=()=>{native.downloadModel();$('downloadModel').disabled=true;};window.__hongzhongModelStatus=msg=>{$('modelStatus').textContent=msg;refresh();if(native.available())say('模型就绪，选择摄像头或图片。');};refresh();if(native.available())say('模型就绪，选择摄像头或图片。');}
  window.addEventListener('resize',paint);document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();photo.hidden=true;stage.hidden=true}});window.addEventListener('pagehide',pause);
 }
