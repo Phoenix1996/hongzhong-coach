@@ -9,3 +9,18 @@ test('部分覆盖不清空原有牌海',()=>{let a=new StableTable({frames:1}).
 test('混合乱序弃牌作为公开快照，不重复累加或假定座位',()=>{const gate=new StableTable({frames:1});const hand=[{tile:1,x:.1,confidence:.9}],riverMix=[{tile:6,x:.6,confidence:.9},{tile:3,x:.3,confidence:.9},{tile:6,x:.2,confidence:.9}];let f={completeZones:['hand','riverMix','opponentMelds','ownMelds'],zones:{hand,riverMix,opponentMelds:[],ownMelds:[]}};assert.deepEqual(gate.update(f).snapshot.visible,[3,6,6]);f.zones.riverMix.reverse();assert.equal(gate.update(f).status,'unchanged')});
 
 test('自动公开牌只作为当前可见快照，不标记完整牌桌且不累积',()=>{const gate=new StableTable({frames:1});const f={autoPublic:true,completeZones:['hand'],zones:{hand:frames,autoPublic:[{tile:8,x:.5,confidence:.9},{tile:4,x:.4,confidence:.91}]}};let a=gate.update(f);assert.equal(a.snapshot.completeTable,false);assert.equal(a.snapshot.publicObserved,true);assert.deepEqual(a.snapshot.visible,[4,8]);assert.equal(gate.update(f).status,'unchanged');f.zones.autoPublic=[{tile:8,x:.5,confidence:.9}];assert.deepEqual(gate.update(f).snapshot.visible,[8]);f.zones.autoPublic=[{tile:8,x:.5,confidence:.5}];assert.deepEqual(gate.update(f).snapshot.visible,[]);f.zones.autoPublic=[{tile:8,x:.5,confidence:.95},{tile:9,x:.6,confidence:.5}];assert.deepEqual(gate.update(f).snapshot.visible,[8])});
+
+
+test('稳定手牌立即自动分析，公开区变化时回退并去重',async()=>{
+ const {AutomaticAdvice}=await import('../vision.mjs'),advisor=new AutomaticAdvice(),handGate=new StableTable(),tableGate=new StableTable();
+ const hand=Array.from({length:14},(_,i)=>({tile:i%9,x:.04+i*.065,confidence:.95}));
+ const mapped={autoPublic:true,completeZones:['hand'],zones:{hand,autoPublic:[{tile:0,x:.5,confidence:.95}]}};
+ const evalFrame=()=>advisor.update(tableGate.update(mapped),handGate.update({zones:{hand:mapped.zones.hand},completeZones:mapped.completeZones}));
+ assert.equal(evalFrame().status,'waiting');mapped.zones.autoPublic=[{tile:10,x:.5,confidence:.95}];
+ assert.equal(evalFrame().status,'waiting');mapped.zones.autoPublic=[{tile:11,x:.5,confidence:.95}];
+ let out=evalFrame();assert.equal(out.status,'update');assert.equal(out.snapshot.visible,null);assert.equal(out.snapshot.hand.length,14);
+ assert.equal(evalFrame().status,'unchanged');out=evalFrame();assert.equal(out.status,'update');assert.deepEqual(out.snapshot.visible,[11]);
+ mapped.zones.autoPublic=[{tile:12,x:.5,confidence:.95}];out=evalFrame();assert.equal(out.status,'update');assert.equal(out.snapshot.visible,null);
+ mapped.completeZones=[];assert.equal(evalFrame().status,'waiting');
+ mapped.completeZones=['hand'];assert.equal(evalFrame().status,'waiting');assert.equal(evalFrame().status,'waiting');assert.equal(evalFrame().status,'update');
+});

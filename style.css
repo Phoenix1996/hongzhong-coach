@@ -23,3 +23,5 @@ body.live .display-controls button,body.live .display-controls select{padding:4p
  body.live .camera-actions>*{padding:4px 2px;font-size:11px}
  body.live .region-row button,body.live .review-row button,body.live .region-row select{padding:4px 3px;font-size:10px}
 }
+
+.quick-body{min-width:0;display:flex;flex-direction:column;gap:2px}.quick-body small{color:#81682e;font-size:10px}.tile.recommended{outline:2px solid #ca7620;background:#fff0bf;border-color:#c77a23;box-shadow:0 2px #c69344}

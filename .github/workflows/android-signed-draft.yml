@@ -47,7 +47,7 @@ jobs:
           grep -iq 'd6c6bde6b04dc5d72b5f6497fd92129d0d63ad92d3a40d0e3fc765c4d1e7f1ef' "$RUNNER_TEMP/cert.txt"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -E '^(package:|native-code:)'
           mkdir -p build/draft
-          cp "$apk" build/draft/hongzhong-coach-v0.3.2-arm64-v8a.apk
+          cp "$apk" build/draft/hongzhong-coach-v0.3.3-arm64-v8a.apk
           sha256sum build/draft/*.apk
           ls -lh build/draft/*.apk
       - name: Store APK in owner-only GitHub release draft (not published)
@@ -56,10 +56,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v0.3.2
+          tag=v0.3.3
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'Draft/tag already exists. Refusing overwrite.'
             exit 1
           fi
-          gh release create "$tag" build/draft/hongzhong-coach-v0.3.2-arm64-v8a.apk --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$GITHUB_SHA" --title "红中研习 0.3.2 内测草稿" --notes "Android arm64 内测，专用签名；可选择自动方向、横屏或竖屏；相机和建议双栏横屏布局，支持全屏隐藏系统栏。识别策略不变，真实设备旋转待验收。"
+          gh release create "$tag" build/draft/hongzhong-coach-v0.3.3-arm64-v8a.apk --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$GITHUB_SHA" --title "红中研习 0.3.3 内测草稿" --notes "Android arm64 内测，专用签名；手牌稳定即自动建议，不等待完整牌海；公开牌不稳定时仅按手牌分析，推荐牌突出显示。真实手机待验收。"
           echo 'Owner-only draft created; no Actions artifact or cache storage used.'

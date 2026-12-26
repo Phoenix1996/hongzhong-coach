@@ -45,19 +45,34 @@ export class StableTable {
   if(key===this.applied)return {status:'unchanged',snapshot};this.applied=key;return {status:'stable',snapshot};
  }
 }
+// Public-recognition instability never blocks a stable concealed hand.
+// Manual full-table snapshots still require explicit confirmation.
+export class AutomaticAdvice {
+ constructor(){this.reset()}
+ reset(){this.key=''}
+ update(table,hand,enabled=true){
+  if(!enabled){this.reset();return {status:'disabled'}}
+  const ready=x=>x&&(x.status==='stable'||x.status==='unchanged')&&x.snapshot;
+  const selected=ready(table)&&table.snapshot.publicObserved?table.snapshot:ready(hand)?hand.snapshot:null;
+  if(!selected){this.reset();return {status:'waiting'}}
+  const key=JSON.stringify(selected);
+  if(this.key===key)return {status:'unchanged',snapshot:selected};
+  this.key=key;return {status:'update',snapshot:selected};
+ }
+}
 import {nativeVision} from './native-vision.mjs';
 import {rectangle,validRegion,mapDetections,zoneNames,remapCropped,cropPixels,inferAutoTable,inferClaimTransition} from './regions.mjs';
 import {names} from './engine.mjs';
-export function setupVision({onTiles,onSnapshot,onObservation}) {
+export function setupVision({onTiles,onSnapshot,onObservation,onAutoAdvice,onAdvicePaused}) {
  const $=id=>document.getElementById(id),video=$('camera'),photo=$('photoPreview'),status=$('visionStatus'),canvas=document.createElement('canvas'),stage=$('visionStage'),overlay=$('regionOverlay'),ctx=overlay.getContext('2d');
  for(const [k,v] of Object.entries(zoneNames))if(!['autoPublic','unassigned'].includes(k))$('regionSelect').append(new Option(v,k));
  const native=nativeVision(),model=()=>native??window.HongzhongVision;
- const tableGate=new StableTable(),handGate=new StableTable();
+ const tableGate=new StableTable(),handGate=new StableTable(),adviceGate=new AutomaticAdvice();
  let stream=null,timer=null,busy=false,epoch=0,confirmed=null,source=null,regions={},boxes=[],drag=null,mode='photo',manualEdited=null,frozen=false,revision=0,queued=null,autoRegion=null,previousRouted=null,lastClaim=null;
  const say=s=>status.textContent=s;
  const ready=()=>!!model()?.detect&&(typeof model().available!=='function'||model().available());
  const expected=()=>($('baseHand').value==='auto'?[13,14]:[Number($('baseHand').value)]).map(n=>n-3*Number($('ownCount').value));
- function resetDecision(){revision++;queued=null;tableGate.reset();handGate.reset();autoRegion=null;previousRouted=null;lastClaim=null;$('claimEvent').textContent='未确认吃碰杠；混合牌海无法直接归属座位。';confirmed=null;manualEdited=null;$('applyVision').disabled=true;$('candidateEditor').replaceChildren();}
+ function resetDecision(){revision++;queued=null;tableGate.reset();handGate.reset();adviceGate.reset();autoRegion=null;previousRouted=null;lastClaim=null;$('claimEvent').textContent='未确认吃碰杠；混合牌海无法直接归属座位。';confirmed=null;manualEdited=null;$('applyVision').disabled=true;$('candidateEditor').replaceChildren();}
  const pause=()=>{document.body.classList.remove('live');$('cameraState').textContent='待开启';onObservation?.(null);epoch++;queued=null;frozen=false;clearInterval(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;source=null;boxes=[];resetDecision();paint();};
  function mediaRect(){
   const b=stage.getBoundingClientRect(),w=source?.videoWidth||source?.naturalWidth,h=source?.videoHeight||source?.naturalHeight;
@@ -104,10 +119,12 @@ export function setupVision({onTiles,onSnapshot,onObservation}) {
    if(kind==='inspect'){const mapped=target?mapDetections(boxes,{[zone]:target},{expectedHand:expected()}):inferAutoTable(boxes,{expectedHand:expected()});onObservation?.(mapped,{inspect:true});say(zoneNames[zone]+'近景候选 '+boxes.length+' 张，仅供核对，不改动手牌或牌海');return}
    const ownCount=Number($('ownCount').value);const mapped=regions.hand?mapDetections(boxes,regions,{full:$('fullTable').checked,ownMeldCount:ownCount,expectedHand:expected()}):inferAutoTable(boxes,{expectedHand:expected(),ownMeldCount:ownCount});
    autoRegion=mapped.autoRegion??null;paint();onObservation?.(mapped);
-   if(!regions.hand&&!mapped.zones.hand){tableGate.reset();handGate.reset();confirmed=null;$('applyVision').disabled=true;say('暂未确定近端手牌；请将自己的牌放在画面下方，必要时手动画框。');return}
+   if(!regions.hand&&!mapped.zones.hand){tableGate.reset();handGate.reset();adviceGate.reset();if(camera&&$('autoVision').checked)onAdvicePaused?.();confirmed=null;$('applyVision').disabled=true;say('暂未确定近端手牌；请将自己的牌放在画面下方，必要时手动画框。');return}
    const outcome=tableGate.update(mapped),snapshot=outcome.snapshot;const handOnly=handGate.update({zones:{hand:mapped.zones.hand},completeZones:mapped.completeZones.includes('hand')?['hand']:[]});
-   if(camera&&$('autoVision').checked&&outcome.status==='stable'&&snapshot.publicObserved){decide(snapshot);$('analyze').click();}
-   else if(camera&&$('autoVision').checked&&handOnly.status==='stable'){decide(handOnly.snapshot);$('analyze').click();}
+   if(camera){const advice=adviceGate.update(outcome,handOnly,$('autoVision').checked);
+    if(advice.status==='update'){decide(advice.snapshot);if(onAutoAdvice)onAutoAdvice();else $('analyze').click();}
+    else if(advice.status==='waiting')onAdvicePaused?.();
+   }
    if(camera&&outcome.status==='stable'&&snapshot.completeTable){const routed={...mapped.zones};if(ownCount===0)routed.ownMeld0=[];const event=inferClaimTransition(previousRouted,routed);previousRouted=Object.fromEntries(Object.entries(routed).filter(([k,v])=>Array.isArray(v)&&v.every(d=>d?.tile!==undefined)).map(([k,v])=>[k,v.map(d=>({...d}))]));if(event){lastClaim=event;const seat=['自己','下家','对家','上家'];$('claimEvent').textContent='候选：'+seat[event.to]+event.kind+seat[event.from]+'的'+names[event.tile]+'（按稳定画面推断，请核对）';}}
    if(outcome.status==='uncertain'){const usable=handOnly.status==='stable'||handOnly.status==='unchanged';confirmed=usable?handOnly.snapshot:null;$('applyVision').disabled=!usable;say(usable?'公开牌候选不稳定，仍可确认手牌。':'手牌数量不符、遮挡或低置信度；暂停自动更新。');if(!camera)showReview(mapped);return}
    if(outcome.status==='stable'||(!camera&&snapshot)){
@@ -115,7 +132,7 @@ export function setupVision({onTiles,onSnapshot,onObservation}) {
     if(camera&&$('autoVision').checked){say(snapshot.publicObserved?'自动手牌及当前可见牌已更新；不推断未拍到的牌。':snapshot.completeTable?'手牌建议已更新；公开牌仍须确认。':'已更新手牌建议；公开牌候选待确认。')}
     if(!camera)showReview(mapped);
    } else if(outcome.status==='stabilizing'){confirmed=null;$('applyVision').disabled=true;say('等待连续画面一致…');}
-  }catch(e){if(!stale()){confirmed=null;$('applyVision').disabled=true;say('识别失败，请调整角度或手动输入。')}}finally{busy=false;if(queued){const q=queued;queued=null;frame(q.image,q.token,q.camera,q.kind)}}
+  }catch(e){if(!stale()){adviceGate.reset();if(camera&&$('autoVision').checked)onAdvicePaused?.();confirmed=null;$('applyVision').disabled=true;say('识别失败，请调整角度或手动输入。')}}finally{busy=false;if(queued){const q=queued;queued=null;frame(q.image,q.token,q.camera,q.kind)}}
  }
  function scanStill(kind='normal'){if(source)frame(source,epoch,false,kind)}
  function switchSource(s,newMode){source=s;mode=newMode;regions={};boxes=[];stage.hidden=false;resetDecision();paint();}
