@@ -1,0 +1,22 @@
+import {spawn} from 'node:child_process';import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
+const root=path.dirname(new URL(import.meta.url).pathname).replace(/^\/([A-Z]:)/,'$1'),profile=path.join(root,'build','edge-'+Date.now());fs.mkdirSync(profile,{recursive:true});const child=spawn('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',['--headless=new','--no-first-run','--disable-extensions','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--remote-debugging-port=0','--user-data-dir='+profile,'http://127.0.0.1:8770/'],{windowsHide:true,stdio:'ignore'});let ws;const sleep=ms=>new Promise(r=>setTimeout(r,ms));try{let port;for(let i=0;i<100;i++){try{port=Number(fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]);break}catch{}await sleep(100)}assert.ok(port);const pg=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');ws=new WebSocket(pg.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});let n=0,awaiting=new Map(),errors=[];ws.onmessage=e=>{let m=JSON.parse(e.data);if(m.id){let cb=awaiting.get(m.id);if(cb){awaiting.delete(m.id);cb(m)}}if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text)};
+const send=(method,params={})=>new Promise((res,rej)=>{let id=++n;awaiting.set(id,m=>m.error?rej(Error(JSON.stringify(m.error))):res(m.result));ws.send(JSON.stringify({id,method,params}));setTimeout(()=>rej(Error('timeout '+method)),5000).unref()});
+const ev=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result.value;
+await send('Runtime.enable');await send('Page.enable');await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+const until=async (expr)=>{for(let i=0;i<80;i++){if(await ev(expr))return;await sleep(125)}throw Error('Timed out: '+expr+' :: '+await ev("document.querySelector('#visionStatus')?.textContent"))};
+await until("document.querySelectorAll('#regionSelect option').length>=8");
+await ev("window.HongzhongVision={detect:async()=>Array.from({length:13},(_,i)=>({tile:i%9,confidence:.95,box:[.12+i*.056,.65,.17+i*.056,.83]}))};document.querySelector('#visible').value='1m';document.querySelector('#cropHand').checked=false");
+await ev("(async()=>{const c=document.createElement('canvas');c.width=640;c.height=480;const ctx=c.getContext('2d');ctx.fillStyle='#456';ctx.fillRect(0,0,640,480);const b=await new Promise(r=>c.toBlob(r,'image/png'));const dt=new DataTransfer();dt.items.add(new File([b],'mock-table.png',{type:'image/png'}));let input=document.querySelector('#photoInput');input.files=dt.files;input.dispatchEvent(new Event('change'))})()");
+await until("!document.querySelector('#visionStage').hidden && document.querySelector('#visionStatus').textContent.includes('候选牌框')");
+await ev("document.querySelector('#visionStage').scrollIntoView({block:'center'});");
+let rect=await ev("document.querySelector('#visionStage').getBoundingClientRect().toJSON()");const scale=Math.min(rect.width/640,rect.height/480),cw=640*scale,ch=480*scale,cx=rect.x+(rect.width-cw)/2,cy=rect.y+(rect.height-ch)/2;
+const start={x:cx+.1*cw,y:cy+.6*ch},end={x:cx+.9*cw,y:cy+.88*ch};
+await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...start});await send('Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,...end});await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...end});
+await until("!document.querySelector('#applyVision').disabled");
+await ev("document.querySelector('#applyVision').click()");await until("document.querySelector('#count').textContent.includes('13')");
+assert.equal(await ev("document.querySelector('#visible').value"),'1m');assert.match(await ev("document.querySelector('#result').innerText"),/有效/);console.log('REGION_IMAGE_IMPORT_UI_OK');
+await ev("document.querySelector('#startCamera').click()");await until("document.querySelector('#camera').srcObject?.getVideoTracks()?.[0]?.readyState==='live'");
+await ev("window.__testTrack=document.querySelector('#camera').srcObject.getVideoTracks()[0];document.querySelector('#stopCamera').click()");
+await until("window.__testTrack?.readyState==='ended' && !document.querySelector('#camera').srcObject");console.log('FAKE_CAMERA_STOP_OK');
+console.log('JS_ERRORS',JSON.stringify(errors));assert.equal(errors.length,0);
+}finally{ws?.close();child.kill();}
