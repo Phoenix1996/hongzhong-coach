@@ -11,7 +11,7 @@ import java.util.*;
 
 public final class MainActivity extends Activity {
  private static final String HOST="appassets.androidplatform.net";
- private static final Set<String> ASSETS=Set.of("index.html","app.mjs","style.css","engine.mjs","vision.mjs");
+ private static final Set<String> ASSETS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("index.html","app.mjs","style.css","engine.mjs","vision.mjs")));
  private WebView web;
  private PermissionRequest pendingCamera;
  private ValueCallback<Uri[]> pendingFile;

@@ -13,4 +13,5 @@ el('analyze').onclick=()=>{let result=el('result'),h=document.createElement('h2'
  else if(hand.length===14-3*melds.length){let r=analyze14(hand,melds,visible,rule);if(r.won){let b=document.createElement('b');b.textContent='当前牌型可胡（自摸）';result.append(b)}for(const c of r.choices)result.append(card('打 '+names[c.tile],c));}
  else result.append(card('当前牌型',analyze13(hand,melds,visible,rule)));}catch(e){let p=document.createElement('p');p.className='err';p.textContent=e.message;result.append(p)}};
 draw();
-setupVision({onTiles:tiles=>{hand.splice(0,hand.length,...tiles);draw()}});
+const compact=tiles=>tiles.map(t=>t===RED?'z':(t%9+1)+'mps'[Math.floor(t/9)]).join(' ');
+setupVision({onSnapshot:snapshot=>{hand.splice(0,hand.length,...snapshot.hand);if(snapshot.completeTable){el('visible').value=compact(snapshot.visible);el('melds').value=snapshot.melds.map(compact).join(';')}draw()}});
