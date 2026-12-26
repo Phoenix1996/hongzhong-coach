@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {newer,releaseCandidate} from '../update.mjs';
+test('numeric versions not lexical, no pre-release or downgrade',()=>{assert.ok(newer('v0.10.0','0.9.0'));assert.equal(newer('0.9.0','0.10.0'),false);assert.equal(newer('0.10.0-beta','0.9.0'),false)});
+test('release requires exact repo asset name and SHA digest',()=>{let r={tag_name:'v0.2.1',assets:[{name:'hongzhong-coach-v0.2.1-arm64-v8a.apk',size:9100,id:7,digest:'sha256:'+'c'.repeat(64)}]};assert.equal(releaseCandidate(r,'0.2.0').id,7);assert.equal(releaseCandidate({...r,draft:true},'0.2.0'),null);assert.equal(releaseCandidate({...r,assets:[{...r.assets[0],digest:null}]},'0.2.0'),null);assert.equal(releaseCandidate(r,'0.2.1'),null)});

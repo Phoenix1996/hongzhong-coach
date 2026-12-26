@@ -1,0 +1,34 @@
+name: Android debug build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test rules and vision contracts
+        run: node --test tests/engine.test.mjs tests/vision.test.mjs tests/regions.test.mjs tests/update.test.mjs
+      - name: Build debug APK (no release signing or model weights)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test -d "$ANDROID_HOME/platforms/android-35"
+          curl --fail --location --silent --show-error --max-time 90 -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          sha="$(curl --fail --location --silent --show-error --max-time 30 https://services.gradle.org/distributions/gradle-8.9-bin.zip.sha256)"
+          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/gradle.zip" | sha256sum --check -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-8.9/bin/gradle" -p android --no-daemon :app:assembleDebug
+          ls -lh android/app/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hongzhong-coach-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 1
