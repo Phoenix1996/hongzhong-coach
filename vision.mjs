@@ -103,11 +103,11 @@ export function setupVision({onTiles,onSnapshot,onObservation}) {
    onObservation?.(mapped);
    if(!regions.hand){say('已经显示候选牌框，请先划定手牌区域');return}
    const outcome=tableGate.update(mapped),snapshot=outcome.snapshot;const handOnly=handGate.update({zones:{hand:mapped.zones.hand},completeZones:mapped.completeZones.includes('hand')?['hand']:[]});
-   if(camera&&autoVision.checked&&handOnly.status==='stable'){decide(handOnly.snapshot);analyze.click();}
-   if(outcome.status==='uncertain'){confirmed=null;$('applyVision').disabled=true;say('手牌数量不符、遮挡或低置信度；暂停自动更新。');if(!camera)showReview(mapped);return}
+   if(camera&&$('autoVision').checked&&handOnly.status==='stable'){decide(handOnly.snapshot);$('analyze').click();}
+   if(outcome.status==='uncertain'){const usable=handOnly.status==='stable'||handOnly.status==='unchanged';confirmed=usable?handOnly.snapshot:null;$('applyVision').disabled=!usable;say(usable?'公开牌候选不稳定，仍可确认手牌。':'手牌数量不符、遮挡或低置信度；暂停自动更新。');if(!camera)showReview(mapped);return}
    if(outcome.status==='stable'||(!camera&&snapshot)){
     confirmed=snapshot;$('applyVision').disabled=false;say('稳定识别 '+snapshot.hand.length+' 张'+(snapshot.completeTable?'，公开牌 '+snapshot.visible.length+' 张':'（牌海未完整覆盖）')+'。请检查后确认。');
-    if(camera&&$('autoVision').checked){decide({...snapshot,visible:null,melds:null,completeTable:false});$('analyze').click();say(snapshot.completeTable?'手牌建议已更新；公开牌仍须确认。':'已更新手牌建议；公开牌候选未计入。')}
+    if(camera&&$('autoVision').checked){say(snapshot.completeTable?'手牌建议已更新；公开牌仍须确认。':'已更新手牌建议；公开牌候选未计入。')}
     if(!camera)showReview(mapped);
    } else if(outcome.status==='stabilizing'){confirmed=null;$('applyVision').disabled=true;say('等待连续画面一致…');}
   }catch(e){if(!stale()){confirmed=null;$('applyVision').disabled=true;say('识别失败，请调整角度或手动输入。')}}finally{busy=false;if(queued){const q=queued;queued=null;frame(q.image,q.token,q.camera,q.kind)}}
@@ -127,6 +127,6 @@ export function setupVision({onTiles,onSnapshot,onObservation}) {
  $('resumeVision').onclick=async()=>{if(!source)return;frozen=false;resetDecision();boxes=[];paint();if(source===video){try{await video.play();$('cameraState').textContent='识别中';say('继续相机识别。')}catch{say('无法继续，请重新打开相机。')}}else scanStill();};
  $('inspectRegion').onclick=()=>{if(!source||!regions[$('regionSelect').value]){say('请先划定要放大的牌区。');return}frozen=true;if(source===video){video.pause();$('cameraState').textContent='近景核对'}resetDecision();scanStill('inspect');};
  $('applyVision').onclick=()=>{if(confirmed){decide(confirmed);$('analyze').click();say('已导入并分析，可随时点选纠正。')}};
- if(native){const refresh=()=>{const ok=native.available();$('modelPanel').classList.toggle('ready',ok);$('modelBadge').textContent=ok?'已就绪':'未就绪';$('downloadModel').disabled=ok||native.loading();};$('importModel').hidden=false;$('downloadModel').hidden=false;$('importModel').onclick=()=>native.importModel();$('downloadModel').onclick=()=>{native.downloadModel();$('downloadModel').disabled=true;};window.__hongzhongModelStatus=msg=>{$('modelStatus').textContent=msg;refresh();if(native.available())say('模型就绪，选择摄像头或图片。');};refresh();if(native.available())say('模型就绪，选择摄像头或图片。');}
+ if(native){const refresh=()=>{const ok=native.available();$('modelPanel').classList.toggle('ready',ok);$('modelBadge').textContent=ok?'已就绪':'未就绪';$('downloadModel').disabled=ok||native.loading();};$('downloadModel').hidden=false;$('importModel').onclick=()=>native.importModel();$('downloadModel').onclick=()=>{native.downloadModel();$('downloadModel').disabled=true;};window.__hongzhongModelStatus=msg=>{$('modelStatus').textContent=msg;$('importModel').hidden=!/失败/.test(msg);refresh();if(native.available())say('模型就绪，选择摄像头或图片。');};refresh();if(native.available())say('模型就绪，选择摄像头或图片。');}
  window.addEventListener('resize',paint);document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();photo.hidden=true;stage.hidden=true}});window.addEventListener('pagehide',pause);
 }
