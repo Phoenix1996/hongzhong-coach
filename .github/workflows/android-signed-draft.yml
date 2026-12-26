@@ -1,0 +1,65 @@
+name: Signed internal APK draft
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  signed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test local rules and update contracts
+        run: node --test tests/engine.test.mjs tests/vision.test.mjs tests/regions.test.mjs tests/update.test.mjs
+      - name: Build signed arm64 APK using dedicated signing secret
+        shell: bash
+        env:
+          HZ_KEY_B64: ${{ secrets.ANDROID_SIGNING_KEY_B64 }}
+          HZ_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$HZ_KEY_B64" && test -n "$HZ_SIGNING_PASSWORD"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test -d "$ANDROID_HOME/platforms/android-35"
+          export HZ_SIGNING_FILE="$RUNNER_TEMP/hongzhong-signing.p12"
+          trap 'rm -f "$HZ_SIGNING_FILE"' EXIT
+          umask 077
+          printf '%s' "$HZ_KEY_B64" | base64 -d > "$HZ_SIGNING_FILE"
+          unset HZ_KEY_B64
+          keyinfo="$(keytool -J-Duser.language=en -list -v -storetype PKCS12 -keystore "$HZ_SIGNING_FILE" -storepass:env HZ_SIGNING_PASSWORD)"
+          test "$(printf '%s\n' "$keyinfo" | grep -c '^Entry type: PrivateKeyEntry')" -eq 1
+          export HZ_SIGNING_ALIAS="$(printf '%s\n' "$keyinfo" | sed -n 's/^Alias name: //p' | head -1)"
+          test -n "$HZ_SIGNING_ALIAS"
+          cert="$(printf '%s\n' "$keyinfo" | sed -n 's/^[[:space:]]*SHA256: //p' | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          test "$cert" = 'd6c6bde6b04dc5d72b5f6497fd92129d0d63ad92d3a40d0e3fc765c4d1e7f1ef'
+          curl --fail --location --silent --show-error --max-time 90 -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          sha="$(curl --fail --location --silent --show-error --max-time 30 https://services.gradle.org/distributions/gradle-8.9-bin.zip.sha256)"
+          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/gradle.zip" | sha256sum --check -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-8.9/bin/gradle" -p android --no-daemon :app:assembleRelease
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert.txt"
+          grep -iq 'd6c6bde6b04dc5d72b5f6497fd92129d0d63ad92d3a40d0e3fc765c4d1e7f1ef' "$RUNNER_TEMP/cert.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -E '^(package:|native-code:)'
+          mkdir -p build/draft
+          cp "$apk" build/draft/hongzhong-coach-v0.2.0-arm64-v8a.apk
+          sha256sum build/draft/*.apk
+          ls -lh build/draft/*.apk
+      - name: Store APK in owner-only GitHub release draft (not published)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.2.0
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Draft/tag already exists. Refusing overwrite.'
+            exit 1
+          fi
+          gh release create "$tag" build/draft/hongzhong-coach-v0.2.0-arm64-v8a.apk --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$GITHUB_SHA" --title "红中研习 0.2.0 内测草稿" --notes "Android arm64 内测，专用签名；原生摄像头和ONNX导入，模型权重需单独导入。尚未真机验收，非正式发布，不触发自动升级。"
+          echo 'Owner-only draft created; no Actions artifact or cache storage used.'

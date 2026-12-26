@@ -7,3 +7,5 @@
 
 
 已实现 PublicUpdater 原生 API 查询、每日启动检查开关、明确下载确认、SHA256/包名/签名/versionCode核验、系统安装器及权限跳转。Debug 签名不能保证跨CI升级，正式/长期内测必须固定同一个专用密钥。首次公开 Actions 编译成功，不上传 artifact（防止计费存储）。
+
+2026-12-26 用户确认专用签名。已建立专用证书，公开证书SHA256 D6C6BDE6B04DC5D72B5F6497FD92129D0D63AD92D3A40D0E3FC765C4D1E7F1EF。密钥和密码已加密写入 GitHub Actions Secrets，备份受保护；源码只记录公开指纹，内测签名构建手动触发且只产 owner-only draft，不自动正式发布、不使用Actions付费存储。

@@ -1,4 +1,7 @@
 plugins { id 'com.android.application' }
+def personalStore = System.getenv('HZ_SIGNING_FILE')
+def personalPassword = System.getenv('HZ_SIGNING_PASSWORD')
+def personalAlias = System.getenv('HZ_SIGNING_ALIAS')
 android {
  namespace 'com.beichen.hongzhong'
  compileSdk 35
@@ -9,6 +12,23 @@ android {
   versionCode 2
   versionName '0.2.0'
   ndk { abiFilters 'arm64-v8a' }
+ }
+ signingConfigs {
+  if (personalStore && personalPassword && personalAlias) {
+   personal {
+    storeFile file(personalStore)
+    storeType 'PKCS12'
+    storePassword personalPassword
+    keyAlias personalAlias
+    keyPassword personalPassword
+   }
+  }
+ }
+ buildTypes {
+  release {
+   if (personalStore && personalPassword && personalAlias) signingConfig signingConfigs.personal
+   minifyEnabled false
+  }
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/webAssets'))
