@@ -11,8 +11,8 @@ import java.util.*;
 
 public final class MainActivity extends Activity {
  private static final String HOST="appassets.androidplatform.net";
- private static final Set<String> ASSETS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("index.html","app.mjs","style.css","engine.mjs","vision.mjs","regions.mjs","native-vision.mjs")));
- private WebView web; private VisionBridge vision;
+ private static final Set<String> ASSETS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("index.html","app.mjs","style.css","engine.mjs","vision.mjs","regions.mjs","native-vision.mjs","update-ui.mjs")));
+ private WebView web; private VisionBridge vision;private PublicUpdater updates;
  private PermissionRequest pendingCamera;
  private ValueCallback<Uri[]> pendingFile;
  private boolean active;
@@ -48,7 +48,7 @@ public final class MainActivity extends Activity {
     return true;
    }
   });
-  vision=new VisionBridge(this,web);web.addJavascriptInterface(vision,"HongzhongNative"); web.loadUrl("https://"+HOST+"/index.html");
+  vision=new VisionBridge(this,web);web.addJavascriptInterface(vision,"HongzhongNative");updates=new PublicUpdater(this);web.addJavascriptInterface(updates,"HongzhongUpdates"); web.loadUrl("https://"+HOST+"/index.html");
  }
  @Override public void onRequestPermissionsResult(int requestCode,String[] perms,int[] grants){super.onRequestPermissionsResult(requestCode,perms,grants);
   if(requestCode==301&&pendingCamera!=null){PermissionRequest req=pendingCamera;pendingCamera=null;
@@ -59,7 +59,7 @@ public final class MainActivity extends Activity {
    if(uri!=null&&"content".equals(uri.getScheme())){try{String type=getContentResolver().getType(uri);if(type==null||!type.startsWith("image/"))uri=null;}catch(Exception e){uri=null;}}else uri=null;
    pendingFile.onReceiveValue(uri==null?null:new Uri[]{uri});pendingFile=null;}
  }
- void openModelPicker(){if(!active)return;try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("application/octet-stream");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,303);}catch(Exception e){}} @Override protected void onResume(){super.onResume();active=true;if(web!=null)web.onResume();}
+ void openModelPicker(){if(!active)return;try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("application/octet-stream");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,303);}catch(Exception e){}} @Override protected void onResume(){super.onResume();active=true;if(web!=null)web.onResume();if(updates!=null)updates.checkDaily();}
  @Override protected void onPause(){active=false;if(web!=null){web.evaluateJavascript("document.getElementById('stopCamera')?.click()",null);web.onPause();}super.onPause();}
- @Override protected void onDestroy(){if(pendingFile!=null)pendingFile.onReceiveValue(null);if(pendingCamera!=null)pendingCamera.deny();if(vision!=null)vision.shutdown();if(web!=null){web.removeJavascriptInterface("HongzhongNative");web.destroy();}super.onDestroy();}
+ @Override protected void onDestroy(){if(pendingFile!=null)pendingFile.onReceiveValue(null);if(pendingCamera!=null)pendingCamera.deny();if(vision!=null)vision.shutdown();if(updates!=null)updates.shutdown();if(web!=null){web.removeJavascriptInterface("HongzhongNative");web.removeJavascriptInterface("HongzhongUpdates");web.destroy();}super.onDestroy();}
 }

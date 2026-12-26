@@ -8,14 +8,15 @@ android {
   targetSdk 35
   versionCode 2
   versionName '0.2.0'
+  ndk { abiFilters 'arm64-v8a' }
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/webAssets'))
 }
 def webAssets = tasks.register('copyLocalWeb', Copy) {
- from(rootProject.projectDir.parentFile) { include 'index.html', 'app.mjs', 'engine.mjs', 'style.css', 'vision.mjs', 'regions.mjs', 'native-vision.mjs' }
+ from(rootProject.projectDir.parentFile) { include 'index.html', 'app.mjs', 'engine.mjs', 'style.css', 'vision.mjs', 'regions.mjs', 'native-vision.mjs', 'update-ui.mjs' }
  into(layout.buildDirectory.dir('generated/webAssets'))
 }
 tasks.named('preBuild').configure { dependsOn(webAssets) }
 
-dependencies { implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.23.2' }
+dependencies { implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.23.2'; implementation 'androidx.core:core:1.13.1' }
