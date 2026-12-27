@@ -9,8 +9,8 @@ android {
   applicationId 'com.beichen.hongzhong'
   minSdk 26
   targetSdk 35
-  versionCode 7
-  versionName '0.3.3'
+  versionCode 8
+  versionName '0.3.4'
   ndk { abiFilters 'arm64-v8a' }
  }
  signingConfigs {
@@ -34,7 +34,7 @@ android {
  sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/webAssets'))
 }
 def webAssets = tasks.register('copyLocalWeb', Copy) {
- from(rootProject.projectDir.parentFile) { include 'index.html', 'app.mjs', 'engine.mjs', 'style.css', 'vision.mjs', 'regions.mjs', 'native-vision.mjs', 'update-ui.mjs' }
+ from(rootProject.projectDir.parentFile) { include 'index.html', 'app.mjs', 'engine.mjs', 'style.css', 'vision.mjs', 'regions.mjs', 'native-vision.mjs', 'update-ui.mjs', 'LICENSE', 'licenses/**', 'THIRD_PARTY_NOTICES.md' }
  into(layout.buildDirectory.dir('generated/webAssets'))
 }
 tasks.named('preBuild').configure { dependsOn(webAssets) }
