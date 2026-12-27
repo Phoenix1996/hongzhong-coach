@@ -96,15 +96,21 @@ function inferSeparatedDraw(detections,options={}){
  const points=row.map(normalizedBox).sort((a,b)=>a.x-b.x),first=points[0],last=points.at(-1);
  if(!first||!last||last.x-first.x<.15)return result;
  const mw=median(points.map(q=>q.w)),mh=median(points.map(q=>q.h)),slope=(last.y-first.y)/(last.x-first.x);
- const near=others.map(normalizedBox).filter(q=>q&&q.w>=mw*.65&&q.w<=mw*1.5&&q.h>=mh*.65&&q.h<=mh*1.5&&Math.abs(q.y-first.y-slope*(q.x-first.x))<=mh*.23&&((q.x<first.x&&first.x-q.x<=mw*4.5)||(q.x>last.x&&q.x-last.x<=mw*4.5)));
+ const residual=q=>Math.abs(q.y-first.y-slope*(q.x-first.x));
+ const sideGap=q=>q.x<first.x?first.x-q.x:q.x>last.x?q.x-last.x:Infinity;
+ const strict=q=>residual(q)<=mh*.23&&sideGap(q)<=mw*4.5;
+ // A narrow projection error must not turn a possible draw into a known discard.
+ // Keep a bounded uncertainty band; only the original stricter geometry can promote.
+ const near=others.map(normalizedBox).filter(q=>q&&q.w>=mw*.65&&q.w<=mw*1.5&&q.h>=mh*.65&&q.h<=mh*1.5&&residual(q)<=mh*.40&&sideGap(q)<=mw*6);
  if(!near.length)return result;
  const previous=options.previous,oldHand=previous?.zones?.hand??[],oldPublic=previous?.zones?.autoPublic??[];
  const same=(a,b)=>a.tile===b.tile&&a.confidence>=.8&&b.confidence>=.8&&Array.isArray(a.box)&&Array.isArray(b.box)&&Math.abs((a.box[0]+a.box[2]-b.box[0]-b.box[2])/2)<=mw*.55&&Math.abs((a.box[1]+a.box[3]-b.box[1]-b.box[3])/2)<=mh*.30;
  const matchSet=(a,b)=>{if(a.length!==b.length)return false;const remaining=[...b];return a.every(d=>{const i=remaining.findIndex(q=>same(d,q));if(i<0)return false;remaining.splice(i,1);return true;});};
  const priorTrusted=previous?.completeZones?.includes('hand')&&previous.autoPublic===true;
- if(priorTrusted&&near.every(q=>oldPublic.some(d=>same(q.d,d))))return result;
- if(near.length===1&&priorTrusted){
-  const candidate=near[0],d=candidate.d,remaining=others.filter((_,i)=>i!==candidate.i);
+ const uncertain=priorTrusted?near.filter(q=>!oldPublic.some(d=>same(q.d,d))):near;
+ if(!uncertain.length)return result;
+ if(uncertain.length===1&&priorTrusted&&strict(uncertain[0])){
+  const candidate=uncertain[0],d=candidate.d,remaining=others.filter((_,i)=>i!==candidate.i);
   const combined=[...row,d].sort((a,b)=>a.x-b.x);
   const sameOldRow=matchSet(row,oldHand),sameOldFull=matchSet(combined,oldHand);
   const knownPublic=oldPublic.some(q=>same(d,q));
@@ -113,7 +119,7 @@ function inferSeparatedDraw(detections,options={}){
    return {...result,zones:{hand:combined,autoPublic:remaining},completeZones:['hand'],autoRegion:box,drawStatus:'isolated'};
   }
  }
- const ids=new Set(near.map(q=>q.i));return {...result,zones:{hand:row,autoPublic:others.filter((_,i)=>!ids.has(i)),unassigned:near.map(q=>q.d)},completeZones:[],autoStatus:'uncertain',autoPublic:false,drawStatus:'ambiguous'};
+ const ids=new Set(uncertain.map(q=>q.i));return {...result,zones:{hand:row,autoPublic:others.filter((_,i)=>!ids.has(i)),unassigned:uncertain.map(q=>q.d)},completeZones:[],autoStatus:'uncertain',autoPublic:false,drawStatus:'ambiguous'};
 }
 // Reorient only near-single-hand views; all zones retain original image boxes.
 export function inferAutoTable(detections,options={}){

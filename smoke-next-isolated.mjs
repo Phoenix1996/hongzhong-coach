@@ -21,7 +21,10 @@ const quick=literal=>"document.querySelector('#quickAdviceText').textContent.inc
 await ev("window.__frames=[];window.HongzhongVision={detect:async()=>window.__frames};document.querySelector('#autoVision').checked=true");
 await set(hand);await ev("document.querySelector('#startCamera').click()");
 await until(count(13)+'&&'+quick('\u7b49\u5f85\u6478\u724c'));
-await set([...hand,red]);await until(count(14)+'&&'+quick('\u53ef\u80e1'));console.log('HORIZONTAL_SEPARATED_DRAW_WIN');
+const tiltedRed=tile(27,.77,.718);
+await set([...hand,tiltedRed]);await until(quick('\u6682\u505c\u5efa\u8bae')+"&&document.querySelector('#visionStatus').textContent.includes('\u4e0d\u731c\u5f53\u524d\u56de\u5408')");
+await sleep(900);assert.equal(await ev(quick('\u6682\u505c\u5efa\u8bae')),true);console.log('TILTED_DRAW_UNCERTAINTY_CLEARS_ADVICE');
+await set([...hand,tile(27,.77,.716)]);await until(count(14)+'&&'+quick('\u53ef\u80e1'));console.log('HORIZONTAL_SEPARATED_DRAW_WIN');
 await set(hand);await until(count(13)+'&&'+quick('\u7b49\u5f85\u6478\u724c'));
 await set([...hand,junk]);await until(count(14)+'&&'+quick('\u9996\u9009\u6253')+"&&document.querySelectorAll('#hand .recommended').length>0");console.log('AUTO_DISCARD_HIGHLIGHT');
 await set(hand.slice(0,12));await until(quick('\u6682\u505c\u5efa\u8bae')+"&&document.querySelectorAll('#hand .recommended').length===0");console.log('OCCLUSION_CLEARS_ADVICE');
